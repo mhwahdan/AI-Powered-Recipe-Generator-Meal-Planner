@@ -185,7 +185,7 @@ The frontend's API types are generated from the BFF contract. CI regenerates the
 | 5 | Polish, published images and final README | `06-polish.md`, to be written |
 | 6 | Optional, proposed: recipe search over MCP | `07-recipe-search.md`, to be written |
 
-For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. The code arrives in its own pull request, one for each step. A change in behaviour starts with a change to the spec.
+For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. Each task has its own branch and pull request, which the user reviews and merges before the next task starts. A change in behaviour starts with a change to the spec.
 
 ## Checks before each merge
 
