@@ -1,0 +1,215 @@
+openapi: 3.1.0
+info:
+  title: Web app backend-for-frontend (BFF)
+  version: 0.1.0
+  description: |
+    The only API the React app calls. The frontend's types are generated from this file.
+    See docs/decisions/0008-backend-for-frontend.md. Each feature spec adds its operations here.
+servers:
+  - url: http://localhost:8080
+security:
+  - sessionCookie: []
+tags:
+  - name: system
+  - name: auth
+
+paths:
+  /bff/health:
+    get:
+      operationId: getBffHealth
+      x-spec-status: ready
+      tags: [system]
+      summary: Check that the BFF and Redis work
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: Redis can't be reached (`service_unavailable`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /bff/bootstrap:
+    get:
+      operationId: getBootstrap
+      x-spec-status: ready
+      tags: [system]
+      summary: Everything the app needs when it loads
+      description: Public. The user is null when nobody is signed in.
+      security: []
+      responses:
+        "200":
+          description: The signed-in user, if any, and public settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bootstrap" }
+
+  /bff/auth/register:
+    post:
+      operationId: bffRegister
+      x-spec-status: ready
+      tags: [auth]
+      summary: Create an account and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Account created. Sets the session cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/OriginMismatch" }
+        "409":
+          description: Email already registered (`email_taken`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /bff/auth/login:
+    post:
+      operationId: bffLogin
+      x-spec-status: ready
+      tags: [auth]
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in. Sets the session cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Wrong email or password (`invalid_credentials`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403": { $ref: "#/components/responses/OriginMismatch" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /bff/auth/demo:
+    post:
+      operationId: bffLoginDemo
+      x-spec-status: ready
+      tags: [auth]
+      summary: Sign in as the demo user
+      security: []
+      responses:
+        "200":
+          description: Signed in. Sets the session cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/OriginMismatch" }
+        "404":
+          description: The demo account is turned off (`demo_disabled`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /bff/auth/logout:
+    post:
+      operationId: bffLogout
+      x-spec-status: ready
+      tags: [auth]
+      summary: Sign out
+      description: Public, so that signing out twice also succeeds.
+      security: []
+      responses:
+        "204":
+          description: Signed out. Clears the session cookie.
+        "403": { $ref: "#/components/responses/OriginMismatch" }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
+  headers:
+    SessionCookie:
+      description: "`session` cookie: HttpOnly, SameSite=Lax, Path=/bff, 7 days"
+      schema: { type: string }
+
+  responses:
+    OriginMismatch:
+      description: Sent from another website (`origin_mismatch`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Invalid input (`validation_error`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, fields]
+      properties:
+        code: { type: string, description: Stable code. See the table in the overview. }
+        message: { type: string, description: Readable text that is safe to show. }
+        fields:
+          type: array
+          description: Empty unless the code is `validation_error`.
+          items: { $ref: "#/components/schemas/FieldError" }
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string, description: "Field name, with dots for nesting" }
+        message: { type: string }
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+    Bootstrap:
+      type: object
+      required: [user, demo_account_enabled, sample_mode]
+      properties:
+        user:
+          anyOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+        demo_account_enabled: { type: boolean }
+        sample_mode: { type: boolean, description: True when no Gemini key is set. }
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 72, description: Also at most 72 bytes in UTF-8. }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 1, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 72 }
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }

@@ -1,0 +1,682 @@
+openapi: 3.1.0
+info:
+  title: Recipe Generator and Meal Planner core API
+  version: 0.1.0
+  description: |
+    The agreed contract of the core API. The React app does not call it directly: it uses the
+    backend-for-frontend in bff.openapi.yaml. See docs/specs/00-overview.md for the rules behind it.
+    Operations marked `x-spec-status: draft` are outlines. Do not implement them until
+    their feature spec is approved and the status is changed to `ready`.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: system
+    description: Step 1
+  - name: recipes
+    description: Step 2, ratings in step 4
+  - name: meal-plans
+    description: Step 3
+  - name: stats
+    description: Step 4
+
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      x-spec-status: ready
+      tags: [system]
+      summary: Check that the API and database work
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/config:
+    get:
+      operationId: getConfig
+      x-spec-status: ready
+      tags: [system]
+      summary: Settings that clients need
+      security: []
+      responses:
+        "200":
+          description: Public settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicConfig" }
+
+  /api/me:
+    get:
+      operationId: getCurrentUser
+      x-spec-status: ready
+      tags: [system]
+      summary: Get the user the access token belongs to
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+
+  /api/recipes/generate:
+    post:
+      operationId: generateRecipes
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Generate recipes without saving them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateRecipesRequest" }
+            example: { ingredients: [tomato, cheese, bread] }
+      responses:
+        "200":
+          description: Generated recipes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedRecipes" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "502": { $ref: "#/components/responses/AiInvalidResponse" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+        "504": { $ref: "#/components/responses/AiTimeout" }
+
+  /api/recipes:
+    get:
+      operationId: listRecipes
+      x-spec-status: draft
+      tags: [recipes]
+      summary: List saved recipes, newest first
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of recipes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecipePage" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      operationId: saveRecipe
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Save a recipe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecipeContent" }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recipe" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/recipes/{recipe_id}:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    get:
+      operationId: getRecipe
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Get one saved recipe
+      responses:
+        "200":
+          description: The recipe
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recipe" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteRecipe
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Delete a saved recipe
+      responses:
+        "204":
+          description: Deleted
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The recipe is used in a meal plan (`recipe_in_use`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/recipes/{recipe_id}/rating:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    put:
+      operationId: rateRecipe
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Add or replace the rating of a saved recipe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RatingInput" }
+      responses:
+        "200":
+          description: The saved rating
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rating" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteRating
+      x-spec-status: draft
+      tags: [recipes]
+      summary: Remove a rating
+      responses:
+        "204":
+          description: Removed
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/meal-plans/generate:
+    post:
+      operationId: generateMealPlan
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Start generating a weekly plan
+      description: Returns a job at once. The plan is saved when the job succeeds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateMealPlanRequest" }
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "409":
+          description: The user already has a plan being generated (`job_in_progress`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/jobs/active:
+    get:
+      operationId: getActiveJob
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Get the job in progress, if any
+      description: Lets the page show progress again after a reload.
+      responses:
+        "200":
+          description: The active job, or null
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActiveJob" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+
+  /api/jobs/{job_id}:
+    get:
+      operationId: getJob
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Check a generation job
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/meal-plans:
+    get:
+      operationId: listMealPlans
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: List saved meal plans, newest first
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of meal plans
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MealPlanPage" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/meal-plans/{plan_id}:
+    parameters:
+      - $ref: "#/components/parameters/PlanId"
+    get:
+      operationId: getMealPlan
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Get one meal plan with its meals
+      responses:
+        "200":
+          description: The meal plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MealPlan" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteMealPlan
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Delete a meal plan
+      description: Recipes linked to the plan stay saved.
+      responses:
+        "204":
+          description: Deleted
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/meal-plans/{plan_id}/entries/{entry_id}/recipe:
+    parameters:
+      - $ref: "#/components/parameters/PlanId"
+      - name: entry_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: createEntryRecipe
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Generate and save the full recipe for a planned meal
+      description: If the meal already has a recipe, returns it without calling Gemini.
+      responses:
+        "200":
+          description: The meal's recipe
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recipe" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "502": { $ref: "#/components/responses/AiInvalidResponse" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+        "504": { $ref: "#/components/responses/AiTimeout" }
+    delete:
+      operationId: unlinkEntryRecipe
+      x-spec-status: draft
+      tags: [meal-plans]
+      summary: Remove a recipe from a planned meal
+      description: The recipe stays saved and can then be deleted.
+      responses:
+        "204":
+          description: Removed from the plan
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/stats:
+    get:
+      operationId: getStats
+      x-spec-status: draft
+      tags: [stats]
+      summary: Totals for the signed-in user
+      responses:
+        "200":
+          description: The user's totals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+        "401": { $ref: "#/components/responses/NotAuthenticated" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An access token issued by Supabase Auth.
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    RecipeId:
+      name: recipe_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PlanId:
+      name: plan_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    NotAuthenticated:
+      description: No valid access token (`not_authenticated`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Missing, or belongs to someone else (`not_found`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Invalid input (`validation_error`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            code: validation_error
+            message: Some fields need your attention.
+            fields:
+              - field: password
+                message: Use at least 8 characters.
+    ServiceUnavailable:
+      description: A service we depend on can't be reached (`service_unavailable`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    AiInvalidResponse:
+      description: Gemini's answer was unusable (`ai_invalid_response`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    AiUnavailable:
+      description: Gemini is down or over its quota (`ai_unavailable`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    AiTimeout:
+      description: Gemini took too long (`ai_timeout`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, fields]
+      properties:
+        code: { type: string, description: Stable code. See the table in the overview. }
+        message: { type: string, description: Readable text that is safe to show. }
+        fields:
+          type: array
+          description: Empty unless the code is `validation_error`.
+          items: { $ref: "#/components/schemas/FieldError" }
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string, description: "Field name, with dots for nesting" }
+        message: { type: string }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+    PublicConfig:
+      type: object
+      required: [sample_mode]
+      properties:
+        sample_mode: { type: boolean, description: True when no Gemini key is set. }
+
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+
+    Diet:
+      type: string
+      enum: [vegetarian, vegan, pescatarian, gluten_free, dairy_free, nut_free, halal, kosher, low_carb]
+
+    GenerateRecipesRequest:
+      type: object
+      description: Needs at least one ingredient or dietary preference.
+      properties:
+        ingredients:
+          type: array
+          maxItems: 30
+          default: []
+          items: { type: string, minLength: 1, maxLength: 60 }
+        dietary_preferences:
+          type: array
+          default: []
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer, minimum: 1, maximum: 12, default: 2 }
+        count: { type: integer, minimum: 1, maximum: 3, default: 3 }
+    Ingredient:
+      type: object
+      required: [name, quantity]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        quantity:
+          type: [string, "null"]
+          maxLength: 60
+          examples: [2 slices]
+    RecipeContent:
+      type: object
+      required: [title, instructions, ingredients, dietary_tags, servings, total_minutes]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        instructions: { type: string, minLength: 1, maxLength: 10000, description: One step per line. }
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Ingredient" }
+        dietary_tags:
+          type: array
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer, minimum: 1, maximum: 12 }
+        total_minutes: { type: [integer, "null"], minimum: 1 }
+    GeneratedRecipes:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items: { $ref: "#/components/schemas/RecipeContent" }
+    Recipe:
+      type: object
+      required: [id, title, instructions, ingredients, dietary_tags, servings, total_minutes, rating, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        instructions: { type: string }
+        ingredients:
+          type: array
+          items: { $ref: "#/components/schemas/Ingredient" }
+        dietary_tags:
+          type: array
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer }
+        total_minutes: { type: [integer, "null"] }
+        rating:
+          description: Always null until step 4.
+          anyOf:
+            - $ref: "#/components/schemas/Rating"
+            - type: "null"
+        created_at: { type: string, format: date-time }
+    RecipePage:
+      type: object
+      required: [items, page, page_size, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Recipe" }
+        page: { type: integer }
+        page_size: { type: integer }
+        total: { type: integer }
+
+    RatingInput:
+      type: object
+      required: [stars]
+      properties:
+        stars: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, "null"], maxLength: 1000 }
+    Rating:
+      type: object
+      required: [stars, comment, updated_at]
+      properties:
+        stars: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, "null"] }
+        updated_at: { type: string, format: date-time }
+
+    GenerateMealPlanRequest:
+      type: object
+      description: Needs at least one ingredient or dietary preference.
+      properties:
+        ingredients:
+          type: array
+          maxItems: 30
+          default: []
+          items: { type: string, minLength: 1, maxLength: 60 }
+        dietary_preferences:
+          type: array
+          default: []
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer, minimum: 1, maximum: 12, default: 2 }
+    Job:
+      type: object
+      required: [id, status, meal_plan_id, error, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed] }
+        meal_plan_id:
+          type: [string, "null"]
+          format: uuid
+          description: Set when the job succeeds.
+        error:
+          description: Set when the job fails.
+          anyOf:
+            - $ref: "#/components/schemas/Error"
+            - type: "null"
+        created_at: { type: string, format: date-time }
+    ActiveJob:
+      type: object
+      required: [job]
+      properties:
+        job:
+          anyOf:
+            - $ref: "#/components/schemas/Job"
+            - type: "null"
+    MealPlanEntry:
+      type: object
+      required: [id, day, meal, title, description, recipe_id]
+      properties:
+        id: { type: string, format: uuid }
+        day: { type: integer, minimum: 1, maximum: 7 }
+        meal: { type: string, enum: [breakfast, lunch, dinner] }
+        title: { type: string }
+        description: { type: string }
+        recipe_id: { type: [string, "null"], format: uuid }
+    MealPlanSummary:
+      type: object
+      required: [id, title, dietary_preferences, servings, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        dietary_preferences:
+          type: array
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer }
+        created_at: { type: string, format: date-time }
+    MealPlan:
+      type: object
+      required: [id, title, dietary_preferences, servings, created_at, entries]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        dietary_preferences:
+          type: array
+          items: { $ref: "#/components/schemas/Diet" }
+        servings: { type: integer }
+        created_at: { type: string, format: date-time }
+        entries:
+          type: array
+          description: 7 days with 3 meals each.
+          minItems: 21
+          maxItems: 21
+          items: { $ref: "#/components/schemas/MealPlanEntry" }
+    MealPlanPage:
+      type: object
+      required: [items, page, page_size, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MealPlanSummary" }
+        page: { type: integer }
+        page_size: { type: integer }
+        total: { type: integer }
+
+    NameCount:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string }
+        count: { type: integer }
+    RatedRecipe:
+      type: object
+      required: [id, title, stars]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        stars: { type: integer }
+    Stats:
+      type: object
+      required: [total_recipes, total_meal_plans, recipes_last_7_days, top_ingredients, by_diet, average_rating, highest_rated]
+      properties:
+        total_recipes: { type: integer }
+        total_meal_plans: { type: integer }
+        recipes_last_7_days: { type: integer }
+        top_ingredients:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/NameCount" }
+        by_diet:
+          type: array
+          items: { $ref: "#/components/schemas/NameCount" }
+        average_rating: { type: [number, "null"] }
+        highest_rated:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RatedRecipe" }
