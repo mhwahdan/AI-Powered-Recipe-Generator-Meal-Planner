@@ -4,14 +4,14 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 
 ## How to use this file
 
-- Do one task per session, in order, then stop. Start only if the spec is `Approved` and every earlier task is ticked.
+- Do one task per session, in order, then stop. Start only if the spec is `Approved` and every earlier task is ticked on `main`.
 - **Builds** lists the requirements the task implements. *(part)* means a later task finishes that requirement.
 - **Proves** lists the acceptance criteria that must pass by the end of the task.
 - Leave the project working: every check that exists so far passes, not only the new ones.
 - Tick the task when its "Done when" list is true. Leave a task unticked if anything is missing, and say what.
-- Work on the branch `step-1-setup-and-auth`. All tasks go into one pull request for the step.
+- Each task has its own branch and its own pull request into `main`, following the Git rules in `AGENTS.md`. The tick is part of that pull request. The user merges it before the next task starts.
 
-**Prompt for each session:** `Do task 1.01 in docs/tasks/step-1.md, then stop.`
+**Prompt for each session:** `Do task 1.02 in docs/tasks/step-1.md and open its pull request, then stop.`
 
 ## Progress
 
@@ -100,7 +100,8 @@ Each later task that adds an operation removes it from the list. Never add one b
 
 **Done when**
 - The workflow file is valid, and each job's commands pass when run locally.
-- You have told the user that they can now push the branch and open the pull request. Don't do it yourself.
+- `ci-passed` succeeds on this task's pull request.
+- You have reminded the user to do "Steps for the user" in the spec before merging it.
 
 ## 1.05 Database access and migrations
 
@@ -306,7 +307,7 @@ Each later task that adds an operation removes it from the list. Never add one b
 
 **Done when**
 - The commands of both jobs pass locally.
-- The user has pushed the branch and confirmed that CI passes. Until then, leave the task unticked and say that this is what remains.
+- `ci-passed` succeeds on this task's pull request, with the new jobs included.
 
 ## 1.21 README and final check
 
@@ -319,4 +320,4 @@ Each later task that adds an operation removes it from the list. Never add one b
 
 **Done when**
 - The report has no gaps, or lists them plainly.
-- You have reminded the user of "Steps for the user" in the spec, to do before merging.
+- You have asked the user to confirm that `main` is protected, as described in "Steps for the user" in the spec.

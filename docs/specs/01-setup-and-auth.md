@@ -207,7 +207,7 @@ BFF tests use the real Supabase Auth container. Failures it can't easily produce
 
 ## Steps for the user
 
-These are GitHub settings, so the coding agent doesn't do them. Do them once, after `ci-passed` has run for the first time on the step 1 pull request and before merging it.
+These are GitHub settings, so the coding agent doesn't do them. Do them once, after `ci-passed` has run for the first time on the pull request of task 1.04, and before merging it.
 
 1. Open the repository on GitHub, then **Settings** > **Rulesets** > **New ruleset** > **New branch ruleset**.
 2. Name it `Protect main`, set it to **Active**, and add the default branch as the target.
