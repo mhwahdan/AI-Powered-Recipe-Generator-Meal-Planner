@@ -1,0 +1,67 @@
+[project]
+name = "recipe-planner-backend"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.168.5",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "."
+explicit_package_bases = true
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "BFF imports only app.shared from this codebase"
+type = "forbidden"
+source_modules = ["app.bff"]
+forbidden_modules = [
+    "app.api",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.db",
+    "app.ai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Shared has no database, Gemini or business code"
+type = "forbidden"
+source_modules = ["app.shared"]
+forbidden_modules = [
+    "app.api",
+    "app.bff",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.db",
+    "app.ai",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
