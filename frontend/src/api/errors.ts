@@ -71,6 +71,15 @@ export function toApiErrorFromResponse(status: number, bodyText: string): ApiErr
     }
   }
 
+  if (status === 429) {
+    return new ApiError({
+      status,
+      code: "too_many_requests",
+      message: "Too many attempts. Please wait a moment and try again.",
+      fields: [],
+    });
+  }
+
   if (status === 502 || status === 503 || status === 504) {
     return new ApiError({
       status,
@@ -107,4 +116,46 @@ export function toNetworkApiError(cause: unknown): ApiError {
     fields: [],
     cause,
   });
+}
+
+export function getErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.message.trim() !== "") {
+    return error.message;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+export interface ExtractedFormErrors<TField extends string> {
+  fieldErrors: Partial<Record<TField, string>>;
+  formError: string | null;
+}
+
+export function extractFormErrors<TField extends string>(
+  error: unknown,
+  knownFields: readonly TField[],
+): ExtractedFormErrors<TField> {
+  if (!(error instanceof ApiError)) {
+    return { fieldErrors: {}, formError: getErrorMessage(error) };
+  }
+
+  const knownSet = new Set<string>(knownFields);
+  const fieldErrors: Partial<Record<TField, string>> = {};
+  let hasUnmatchedFieldError = false;
+  let matchedCount = 0;
+
+  for (const item of error.fields) {
+    if (knownSet.has(item.field)) {
+      const field = item.field as TField;
+      if (fieldErrors[field] === undefined) {
+        fieldErrors[field] = item.message;
+        matchedCount += 1;
+      }
+    } else {
+      hasUnmatchedFieldError = true;
+    }
+  }
+
+  const formError = matchedCount === 0 || hasUnmatchedFieldError ? getErrorMessage(error) : null;
+
+  return { fieldErrors, formError };
 }
