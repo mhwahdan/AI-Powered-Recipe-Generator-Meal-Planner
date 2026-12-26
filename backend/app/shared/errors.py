@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 logger = logging.getLogger(__name__)
 
 _LOC_PREFIXES = frozenset({"body", "query", "path", "header", "cookie"})
+_VALUE_ERROR_PREFIX = "Value error, "
 
 _HTTP_STATUS_ERRORS: dict[int, tuple[str, str]] = {
     401: ("not_authenticated", "Authentication required."),
@@ -108,12 +109,21 @@ async def _handle_http_exception(_request: Request, exc: Exception) -> JSONRespo
     )
 
 
+def _format_error_message(raw_message: Any) -> str:
+    if raw_message is None:
+        return "Invalid value."
+    message = str(raw_message).lstrip()
+    if message.startswith(_VALUE_ERROR_PREFIX):
+        message = message.removeprefix(_VALUE_ERROR_PREFIX)
+    return message.strip() or "Invalid value."
+
+
 async def _handle_validation_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
     fields = [
         FieldError(
             field=_format_error_loc(err.get("loc", ())),
-            message=str(err.get("msg", "Invalid value.")),
+            message=_format_error_message(err.get("msg")),
         )
         for err in exc.errors()
     ]
