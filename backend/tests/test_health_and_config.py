@@ -18,17 +18,12 @@ from app.api.main import app as default_app
 from app.api.main import create_app
 from app.api.settings import (
     DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS,
+    DEFAULT_JWKS_TIMEOUT_SECONDS,
     ApiSettings,
     get_api_settings,
 )
 from app.db.settings import DatabaseSettings
-
-
-def _get_closed_local_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        address = sock.getsockname()
-        return int(address[1])
+from tests.helpers import get_closed_local_port as _get_closed_local_port
 
 
 def _pg_msg(tag: bytes, body: bytes) -> bytes:
@@ -376,6 +371,8 @@ def test_api_settings_loads_env_and_redacts_secrets() -> None:
     assert settings.database.url.port == 55432
     assert settings.gemini_api_key == placeholder_key
     assert settings.sample_mode is False
+    assert DEFAULT_JWKS_TIMEOUT_SECONDS == 3.0
+    assert settings.jwks_timeout_seconds == DEFAULT_JWKS_TIMEOUT_SECONDS
     assert settings.health_check_timeout_seconds == DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS
     assert placeholder_key not in repr(settings)
     assert placeholder_key not in str(settings)

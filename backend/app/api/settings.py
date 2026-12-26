@@ -6,7 +6,7 @@ from app.db.settings import DatabaseSettings, get_database_settings
 
 DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_AUTH_URL = "http://auth:9999"
-DEFAULT_JWKS_TIMEOUT_SECONDS = 10.0
+DEFAULT_JWKS_TIMEOUT_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
