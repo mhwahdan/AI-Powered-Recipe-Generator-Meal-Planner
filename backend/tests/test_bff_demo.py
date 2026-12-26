@@ -1,5 +1,8 @@
 import hashlib
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -7,6 +10,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -26,7 +30,10 @@ from app.bff.sessions import (
     session_lock_key,
 )
 from app.bff.settings import BffSettings
+from tests import BFF_ENV_VARS
 from tests.helpers import get_closed_local_port
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 DEMO_EMAIL = "demo@example.com"
 TEST_DEMO_PASSWORD = "LocalTestDemoPassword123!"
@@ -932,3 +939,166 @@ def test_ac_bff_14_normal_register_and_login_refuse_demo_email(
     assert login_demo.headers.get_list("set-cookie") == []
     assert login_demo.json() == wrong_pw.json()
     assert auth.requests == []
+
+
+# ---------------------------------------------------------------------------
+# BFF-14: python -m app.bff.demo_token
+# ---------------------------------------------------------------------------
+
+
+def _run_demo_token_cli(overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k not in BFF_ENV_VARS}
+    env["GEMINI_API_KEY"] = ""
+    env.update(overrides)
+    return subprocess.run(
+        [sys.executable, "-m", "app.bff.demo_token"],
+        cwd=BACKEND_DIR,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+
+
+def test_bff_14_demo_token_prints_valid_token_without_touching_redis(
+    test_redis_url: str,
+    test_auth_url: str,
+) -> None:
+    """BFF-14, GEN-08: prints only an access token accepted by /api/me and creates no session."""
+    raw_redis: redis.Redis = redis.Redis.from_url(
+        test_redis_url,
+        decode_responses=True,
+        socket_connect_timeout=2.0,
+        socket_timeout=2.0,
+        retry_on_timeout=False,
+    )
+    try:
+        keys_before = sorted(raw_redis.keys("session:*"))
+        result = _run_demo_token_cli(
+            {
+                "AUTH_URL": test_auth_url,
+                "REDIS_URL": test_redis_url,
+                "DEMO_ACCOUNT_ENABLED": "true",
+                "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+            }
+        )
+        keys_after = sorted(raw_redis.keys("session:*"))
+    finally:
+        raw_redis.close()
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    token = lines[0]
+    assert token and token == token.strip()
+    assert len(token.split(".")) == 3
+    assert TEST_DEMO_PASSWORD not in result.stdout
+    assert keys_after == keys_before
+
+    with (
+        _core_api_stub(auth_url=test_auth_url) as core_api,
+        httpx2.Client(timeout=5.0, trust_env=False) as client,
+    ):
+        me = client.get(
+            f"{core_api.url}/api/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert me.status_code == 200, me.text
+    assert me.json()["email"] == DEMO_EMAIL
+
+    # Works even when Redis is unreachable (proves the CLI never touches Redis).
+    closed_port = get_closed_local_port()
+    no_redis = _run_demo_token_cli(
+        {
+            "AUTH_URL": test_auth_url,
+            "REDIS_URL": f"redis://127.0.0.1:{closed_port}/0",
+            "DEMO_ACCOUNT_ENABLED": "true",
+            "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+        }
+    )
+    assert no_redis.returncode == 0, no_redis.stderr
+    assert no_redis.stderr == ""
+    assert len(no_redis.stdout.splitlines()) == 1
+    assert len(no_redis.stdout.strip().split(".")) == 3
+
+
+def test_bff_14_demo_token_disabled_does_not_call_auth() -> None:
+    """BFF-14: disabled demo exits non-zero with one-line stderr and no auth call."""
+    with _fake_auth_server() as auth:
+        result = _run_demo_token_cli(
+            {
+                "AUTH_URL": auth.url,
+                "DEMO_ACCOUNT_ENABLED": "false",
+                "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+            }
+        )
+    assert result.returncode != 0
+    assert result.stdout == ""
+    err_lines = result.stderr.splitlines()
+    assert len(err_lines) == 1 and err_lines[0].startswith("Demo token failed:")
+    assert TEST_DEMO_PASSWORD not in result.stderr
+    assert auth.requests == []
+
+
+@pytest.mark.parametrize("bad_password", ["", "shortpw"])
+def test_bff_14_demo_token_missing_or_short_password_errors_safely(bad_password: str) -> None:
+    """BFF-14, GEN-08: missing or short DEMO_PASSWORD fails without calling auth or leaking."""
+    with _fake_auth_server() as auth:
+        result = _run_demo_token_cli(
+            {
+                "AUTH_URL": auth.url,
+                "DEMO_ACCOUNT_ENABLED": "true",
+                "DEMO_PASSWORD": bad_password,
+            }
+        )
+    assert result.returncode != 0
+    assert result.stdout == ""
+    err_lines = result.stderr.splitlines()
+    assert len(err_lines) == 1 and err_lines[0].startswith("Demo token failed:")
+    if bad_password:
+        assert bad_password not in result.stderr
+    assert auth.requests == []
+
+
+def test_bff_14_demo_token_wrong_password_and_auth_errors(
+    test_auth_url: str,
+) -> None:
+    """BFF-14, GEN-08: wrong password, unreachable auth, and invalid URL emit one-line stderr."""
+    # Ensure demo@example.com exists with TEST_DEMO_PASSWORD.
+    setup = _run_demo_token_cli(
+        {
+            "AUTH_URL": test_auth_url,
+            "DEMO_ACCOUNT_ENABLED": "true",
+            "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+        }
+    )
+    assert setup.returncode == 0, setup.stderr
+
+    wrong_password = "DifferentDemoPassword456!"
+    cases = [
+        {
+            "AUTH_URL": test_auth_url,
+            "DEMO_ACCOUNT_ENABLED": "true",
+            "DEMO_PASSWORD": wrong_password,
+        },
+        {
+            "AUTH_URL": f"http://127.0.0.1:{get_closed_local_port()}",
+            "DEMO_ACCOUNT_ENABLED": "true",
+            "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+        },
+        {
+            "AUTH_URL": "not-a-url",
+            "DEMO_ACCOUNT_ENABLED": "true",
+            "DEMO_PASSWORD": TEST_DEMO_PASSWORD,
+        },
+    ]
+    for env_overrides in cases:
+        result = _run_demo_token_cli(env_overrides)
+        assert result.returncode != 0
+        assert result.stdout == ""
+        err_lines = result.stderr.splitlines()
+        assert len(err_lines) == 1 and err_lines[0].startswith("Demo token failed:")
+        assert TEST_DEMO_PASSWORD not in result.stderr
+        assert wrong_password not in result.stderr
