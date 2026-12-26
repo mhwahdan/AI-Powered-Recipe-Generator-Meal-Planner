@@ -15,8 +15,8 @@ import redis
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from app.bff.access import require_session
 from app.bff.main import create_app
-from app.bff.renewal import require_session
 from app.bff.sessions import (
     SESSION_KEY_PREFIX,
     SESSION_TTL_SECONDS,

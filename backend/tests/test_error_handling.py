@@ -8,8 +8,8 @@ from pydantic import BaseModel, field_validator
 
 from app.api.auth import require_access_token
 from app.api.main import create_app as create_api_app
+from app.bff.access import require_session
 from app.bff.main import create_app as create_bff_app
-from app.bff.renewal import require_session
 
 APPS: list[tuple[str, str, Callable[[], FastAPI]]] = [
     ("api", "/api", create_api_app),

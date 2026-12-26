@@ -734,7 +734,7 @@ def test_every_bff_route_outside_public_list_requires_session(
     from datetime import UTC, datetime, timedelta
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from app.bff.renewal import PUBLIC_BFF_ENDPOINTS
+    from app.bff.access import PUBLIC_BFF_ENDPOINTS
     from app.bff.sessions import session_key
 
     # Tiny HTTP bridge exposing /api/config so public GET /bff/bootstrap returns 200.

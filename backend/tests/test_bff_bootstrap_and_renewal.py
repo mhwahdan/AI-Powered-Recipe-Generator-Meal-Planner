@@ -20,9 +20,10 @@ from sqlalchemy.engine import URL
 
 from app.api.main import create_app as create_api_app
 from app.api.settings import ApiSettings
+from app.bff.access import require_user_core_api
 from app.bff.clients import AuthClient
 from app.bff.main import create_app as create_bff_app
-from app.bff.renewal import UserCoreApi, require_user_core_api
+from app.bff.renewal import UserCoreApi
 from app.bff.sessions import (
     SESSION_LOCK_KEY_PREFIX,
     SessionData,
