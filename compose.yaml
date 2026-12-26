@@ -50,6 +50,7 @@ services:
     environment:
       GOTRUE_DB_DRIVER: postgres
       # Local development default password for the auth_service database role.
+      # Use only letters, digits, - and _ in AUTH_DB_PASSWORD because it goes into DATABASE_URL as-is.
       DATABASE_URL: postgres://auth_service:${AUTH_DB_PASSWORD:-local-dev-auth-db-password}@db:5432/${POSTGRES_DB:-meal_planner}
       GOTRUE_API_HOST: 0.0.0.0
       PORT: "9999"
