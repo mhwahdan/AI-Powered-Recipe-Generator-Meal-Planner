@@ -9,7 +9,7 @@ import { Button } from "../components/Button";
 import { FormField } from "../components/FormField";
 import { FormMessage } from "../components/FormMessage";
 import { useFormErrors } from "../hooks/useFormErrors";
-import { buildAuthLink, getNextFromSearch } from "../routing/safeNext";
+import { buildAuthPath, getNextFromSearch } from "../routing/safeNext";
 import styles from "./AuthForm.module.css";
 
 const LOGIN_FIELDS = ["email", "password"] as const;
@@ -75,7 +75,7 @@ export function LoginPage() {
       footer={
         <>
           Don&apos;t have an account?{" "}
-          <Link to={buildAuthLink("/register", location.search)}>Create an account</Link>
+          <Link to={buildAuthPath("/register", next)}>Create an account</Link>
         </>
       }
     >

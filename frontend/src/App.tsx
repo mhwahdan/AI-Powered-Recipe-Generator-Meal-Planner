@@ -27,7 +27,7 @@ import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { RegisterPage } from "./pages/RegisterPage";
-import { buildLoginPath, getNextFromSearch } from "./routing/safeNext";
+import { buildAuthPath, getNextFromSearch } from "./routing/safeNext";
 import styles from "./App.module.css";
 
 function RedirectIfAuthenticated() {
@@ -50,7 +50,8 @@ function RequireAuth() {
   const { data: bootstrap } = useBootstrapQuery();
 
   if (!bootstrap?.user) {
-    const to = isSignedOutRedirect() ? "/login" : buildLoginPath(location);
+    const target = `${location.pathname}${location.search}${location.hash}`;
+    const to = isSignedOutRedirect() ? "/login" : buildAuthPath("/login", target);
     return <Navigate to={to} replace />;
   }
 
@@ -85,7 +86,8 @@ function BootstrapGate() {
 
   useEffect(() => {
     setNotAuthenticatedHandler(() => {
-      void navigate(buildLoginPath(window.location), { replace: true });
+      const target = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      void navigate(buildAuthPath("/login", target), { replace: true });
     });
     return () => {
       setNotAuthenticatedHandler(null);
