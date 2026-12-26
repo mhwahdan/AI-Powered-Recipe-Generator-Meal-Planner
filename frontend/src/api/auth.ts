@@ -38,3 +38,7 @@ export async function loginDemo(): Promise<User> {
   }
   return data;
 }
+
+export async function logout(): Promise<void> {
+  await bffClient.POST("/bff/auth/logout");
+}

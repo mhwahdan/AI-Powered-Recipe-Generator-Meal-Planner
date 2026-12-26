@@ -26,6 +26,12 @@ export function useFormErrors<TField extends string>(fields: readonly TField[]) 
   }, [fields]);
 
   useEffect(() => {
+    return () => {
+      submittingRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (errorFocusCount === 0) {
       return;
     }
