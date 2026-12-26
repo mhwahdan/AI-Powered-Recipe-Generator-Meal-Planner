@@ -23,7 +23,7 @@ _LOCAL_PART_RE = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
 _DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _TLD_RE = re.compile(r"^[a-z]{2,}$")
 
-AuthOperation = Literal["register", "login"]
+AuthOperation = Literal["register", "login", "refresh"]
 
 
 def normalize_email(email: str) -> str:
@@ -70,6 +70,24 @@ def set_session_cookie(response: Response, token: str, *, secure: bool) -> None:
         samesite="lax",
         secure=secure,
     )
+
+
+def clear_session_cookie(response: Response, *, secure: bool) -> None:
+    """Clear the browser session cookie using the same name, path, and attributes."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path=SESSION_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+    )
+
+
+def build_clear_session_cookie_header(*, secure: bool) -> str:
+    """Build a Set-Cookie header that clears the session cookie identically everywhere."""
+    temp = Response()
+    clear_session_cookie(temp, secure=secure)
+    return temp.headers["set-cookie"]
 
 
 def invalid_credentials_error() -> AppError:

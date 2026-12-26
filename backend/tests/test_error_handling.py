@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.api.auth import require_access_token
 from app.api.main import create_app as create_api_app
@@ -130,6 +130,57 @@ def test_validation_error_returns_field_errors(
         assert entry["message"].strip() != ""
         assert not entry["field"].startswith("body.")
     assert "not-an-int" not in response.text
+
+
+class _CustomValidatorPayload(BaseModel):
+    label: str
+    other: str
+
+    @field_validator("label")
+    @classmethod
+    def _check_label(cls, value: str) -> str:
+        if not value or not value[0].isalpha():
+            raise ValueError("Must start with a letter.")
+        return value
+
+    @field_validator("other")
+    @classmethod
+    def _check_other(cls, value: str) -> str:
+        if value == "empty":
+            raise ValueError("")
+        return value
+
+
+@pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
+def test_validation_error_strips_pydantic_value_error_prefix(
+    name: str,
+    prefix: str,
+    factory: Callable[[], FastAPI],
+) -> None:
+    """GEN-04: validation error messages must not start with Pydantic's 'Value error, ' prefix."""
+    app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
+
+    @app.post(f"{prefix}/__test-value-error")
+    def validate(payload: _CustomValidatorPayload) -> dict[str, str]:
+        return {"label": payload.label}
+
+    client = TestClient(app)
+
+    response = client.post(
+        f"{prefix}/__test-value-error",
+        json={"label": "123", "other": "empty"},
+    )
+
+    assert response.status_code == 422, name
+    body = response.json()
+    _assert_error_shape(body, code="validation_error")
+    by_field = {entry["field"]: entry["message"] for entry in body["fields"]}
+    assert by_field["label"] == "Must start with a letter."
+    assert by_field["other"] == "Invalid value."
+    for message in by_field.values():
+        assert not message.startswith("Value error, ")
 
 
 @pytest.mark.parametrize(("name", "prefix", "factory"), APPS)

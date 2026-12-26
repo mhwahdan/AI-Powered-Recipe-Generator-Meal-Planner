@@ -11,6 +11,8 @@ DEFAULT_API_TIMEOUT_SECONDS = 100.0
 DEFAULT_AUTH_TIMEOUT_SECONDS = 10.0
 DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS = 2.0
 DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS = 2.0
+DEFAULT_REFRESH_LOCK_TTL_SECONDS = 12.0
+DEFAULT_REFRESH_LOCK_WAIT_TIMEOUT_SECONDS = 13.0
 
 _TRUE_VALUES = frozenset({"true", "1", "yes"})
 _FALSE_VALUES = frozenset({"false", "0", "no"})
@@ -73,6 +75,8 @@ class BffSettings:
     auth_timeout_seconds: float = DEFAULT_AUTH_TIMEOUT_SECONDS
     redis_connect_timeout_seconds: float = DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS
     redis_socket_timeout_seconds: float = DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS
+    refresh_lock_ttl_seconds: float = DEFAULT_REFRESH_LOCK_TTL_SECONDS
+    refresh_lock_wait_timeout_seconds: float = DEFAULT_REFRESH_LOCK_WAIT_TIMEOUT_SECONDS
     cookie_secure: bool = False
     demo_account_enabled: bool = True
     demo_password: str = field(default="", repr=False)
@@ -89,6 +93,10 @@ class BffSettings:
         _validate_positive_timeout(
             "redis_socket_timeout_seconds", self.redis_socket_timeout_seconds
         )
+        _validate_positive_timeout("refresh_lock_ttl_seconds", self.refresh_lock_ttl_seconds)
+        _validate_positive_timeout(
+            "refresh_lock_wait_timeout_seconds", self.refresh_lock_wait_timeout_seconds
+        )
 
     def __repr__(self) -> str:
         return (
@@ -100,6 +108,8 @@ class BffSettings:
             f"auth_timeout_seconds={self.auth_timeout_seconds!r}, "
             f"redis_connect_timeout_seconds={self.redis_connect_timeout_seconds!r}, "
             f"redis_socket_timeout_seconds={self.redis_socket_timeout_seconds!r}, "
+            f"refresh_lock_ttl_seconds={self.refresh_lock_ttl_seconds!r}, "
+            f"refresh_lock_wait_timeout_seconds={self.refresh_lock_wait_timeout_seconds!r}, "
             f"cookie_secure={self.cookie_secure!r}, "
             f"demo_account_enabled={self.demo_account_enabled!r})"
         )
