@@ -1,11 +1,12 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ValidationError
 
 from app.bff.auth import clear_session_cookie
 from app.bff.clients import CoreApiClient
+from app.bff.dependencies import get_core_api_client, get_session_store, get_settings
 from app.bff.renewal import SessionEndedError, UserCoreApi, get_optional_user_core_api
 from app.bff.sessions import SessionStore
 from app.bff.settings import BffSettings
@@ -23,24 +24,6 @@ class Bootstrap(BaseModel):
     sample_mode: bool
 
 
-def _get_session_store(request: Request) -> SessionStore:
-    store = request.app.state.session_store
-    assert isinstance(store, SessionStore)
-    return store
-
-
-def _get_core_api_client(request: Request) -> CoreApiClient:
-    client = request.app.state.core_api_client
-    assert isinstance(client, CoreApiClient)
-    return client
-
-
-def _get_settings(request: Request) -> BffSettings:
-    settings = request.app.state.settings
-    assert isinstance(settings, BffSettings)
-    return settings
-
-
 @router.get(
     "/bff/health",
     operation_id="getBffHealth",
@@ -54,7 +37,7 @@ def _get_settings(request: Request) -> BffSettings:
     },
 )
 def get_bff_health(
-    session_store: Annotated[SessionStore, Depends(_get_session_store)],
+    session_store: Annotated[SessionStore, Depends(get_session_store)],
 ) -> Health:
     session_store.ping()
     return Health(status="ok")
@@ -69,8 +52,8 @@ def get_bff_health(
 )
 def get_bootstrap(
     response: Response,
-    core_api_client: Annotated[CoreApiClient, Depends(_get_core_api_client)],
-    settings: Annotated[BffSettings, Depends(_get_settings)],
+    core_api_client: Annotated[CoreApiClient, Depends(get_core_api_client)],
+    settings: Annotated[BffSettings, Depends(get_settings)],
     user_core_api: Annotated[UserCoreApi | None, Depends(get_optional_user_core_api)],
 ) -> Bootstrap:
     config_response = core_api_client.get("/api/config")
@@ -91,9 +74,8 @@ def get_bootstrap(
     else:
         try:
             me_response = user_core_api.get("/api/me")
-        except SessionEndedError as exc:
-            if exc.clear_cookie:
-                clear_session_cookie(response, secure=settings.cookie_secure)
+        except SessionEndedError:
+            clear_session_cookie(response, secure=settings.cookie_secure)
             user = None
         else:
             try:

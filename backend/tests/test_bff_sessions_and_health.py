@@ -373,17 +373,17 @@ def test_session_store_create_stores_only_hashed_token_and_7_day_ttl(
         assert isinstance(ttl, int)
         assert SESSION_TTL_SECONDS - 10 <= ttl <= SESSION_TTL_SECONDS
 
-        loaded = store.get(token)
+        loaded = store.get_with_raw(token)
 
     assert loaded is not None
-    assert loaded.user == session.user
-    assert loaded.access_token == session.access_token
-    assert loaded.refresh_token == session.refresh_token
-    assert loaded.access_token_expires_at.tzinfo == UTC
-    assert loaded.access_token_expires_at == local_expiry.astimezone(UTC)
+    assert loaded.session.user == session.user
+    assert loaded.session.access_token == session.access_token
+    assert loaded.session.refresh_token == session.refresh_token
+    assert loaded.session.access_token_expires_at.tzinfo == UTC
+    assert loaded.session.access_token_expires_at == local_expiry.astimezone(UTC)
 
 
-def test_session_store_get_and_update_preserve_remaining_ttl(
+def test_session_store_get_and_swap_preserve_remaining_ttl(
     test_redis_url: str,
     tracked_redis: tuple[redis.Redis, list[str]],
 ) -> None:
@@ -404,27 +404,29 @@ def test_session_store_get_and_update_preserve_remaining_ttl(
 
         # Shorten the key's TTL in Redis so we can verify updates keep it without sleeping.
         assert raw_redis.pexpire(key, 120_000) is True
-        assert store.get(token) is not None
+        entry = store.get_with_raw(token)
+        assert entry is not None
 
-        assert store.update(token, updated) is True
+        swapped = store.compare_and_swap(token, entry.raw, updated)
+        assert swapped is not None
         remaining_ms = raw_redis.pttl(key)
         assert isinstance(remaining_ms, int)
         assert 100_000 <= remaining_ms <= 120_000
 
-        loaded = store.get(token)
+        loaded = store.get_with_raw(token)
 
     assert loaded is not None
-    assert loaded.user == original.user
-    assert loaded.access_token == "example-access-token-rotated"
-    assert loaded.refresh_token == "example-refresh-token-rotated"
-    assert loaded.access_token_expires_at == updated.access_token_expires_at
+    assert loaded.session.user == original.user
+    assert loaded.session.access_token == "example-access-token-rotated"
+    assert loaded.session.refresh_token == "example-refresh-token-rotated"
+    assert loaded.session.access_token_expires_at == updated.access_token_expires_at
 
 
-def test_session_store_update_never_recreates_deleted_or_expired_session(
+def test_session_store_swap_never_recreates_deleted_or_expired_session(
     test_redis_url: str,
     tracked_redis: tuple[redis.Redis, list[str]],
 ) -> None:
-    """BFF-05: update returns False and leaves Redis empty if session was deleted or expired."""
+    """BFF-05: compare_and_swap returns None and leaves Redis empty if deleted or expired."""
     raw_redis, created_keys = tracked_redis
     original = _make_session_data()
     replacement = _make_session_data(
@@ -436,16 +438,20 @@ def test_session_store_update_never_recreates_deleted_or_expired_session(
         deleted_token = store.create(original)
         deleted_key = session_key(deleted_token)
         created_keys.append(deleted_key)
+        deleted_entry = store.get_with_raw(deleted_token)
+        assert deleted_entry is not None
 
         assert store.delete(deleted_token) is True
         assert store.delete(deleted_token) is False
-        assert store.update(deleted_token, replacement) is False
+        assert store.compare_and_swap(deleted_token, deleted_entry.raw, replacement) is None
         assert raw_redis.exists(deleted_key) == 0
-        assert store.get(deleted_token) is None
+        assert store.get_with_raw(deleted_token) is None
 
         expiring_token = store.create(original)
         expiring_key = session_key(expiring_token)
         created_keys.append(expiring_key)
+        expiring_entry = store.get_with_raw(expiring_token)
+        assert expiring_entry is not None
 
         assert raw_redis.pexpire(expiring_key, 50) is True
         deadline = time.monotonic() + 0.5
@@ -453,9 +459,9 @@ def test_session_store_update_never_recreates_deleted_or_expired_session(
             time.sleep(0.01)
         assert raw_redis.exists(expiring_key) == 0
 
-        assert store.update(expiring_token, replacement) is False
+        assert store.compare_and_swap(expiring_token, expiring_entry.raw, replacement) is None
         assert raw_redis.exists(expiring_key) == 0
-        assert store.get(expiring_token) is None
+        assert store.get_with_raw(expiring_token) is None
 
 
 def test_session_store_corrupted_json_returns_none_without_leaking(
@@ -472,7 +478,7 @@ def test_session_store_corrupted_json_returns_none_without_leaking(
     raw_redis.set(key, bad_payload, ex=60)
 
     with caplog.at_level("DEBUG"), SessionStore(test_redis_url) as store:
-        loaded = store.get(fake_token)
+        loaded = store.get_with_raw(fake_token)
 
     assert loaded is None
     assert fake_token not in caplog.text
