@@ -13,7 +13,11 @@ from app.bff.origin import OriginCheckMiddleware
 from app.bff.routes import auth_router, system_router
 from app.bff.sessions import SessionStore, SessionStoreError
 from app.bff.settings import BffSettings, get_bff_settings
-from app.shared.errors import build_error_response, register_error_handlers
+from app.shared.errors import (
+    SERVICE_UNAVAILABLE_MESSAGE,
+    build_error_response,
+    register_error_handlers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +56,7 @@ async def _handle_session_store_error(request: Request, exc: Exception) -> JSONR
     return build_error_response(
         status_code=503,
         code="service_unavailable",
-        message="Session store is unavailable.",
+        message=SERVICE_UNAVAILABLE_MESSAGE,
     )
 
 

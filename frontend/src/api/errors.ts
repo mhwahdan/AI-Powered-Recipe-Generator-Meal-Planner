@@ -3,6 +3,9 @@ import type { components } from "./schema";
 export type FieldError = components["schemas"]["FieldError"];
 export type ErrorBody = components["schemas"]["Error"];
 
+export const SERVICE_UNAVAILABLE_MESSAGE =
+  "The service is temporarily unavailable. Please try again.";
+
 export interface ApiErrorOptions {
   status: number;
   code: string;
@@ -84,7 +87,7 @@ export function toApiErrorFromResponse(status: number, bodyText: string): ApiErr
     return new ApiError({
       status,
       code: "service_unavailable",
-      message: "The service is temporarily unavailable.",
+      message: SERVICE_UNAVAILABLE_MESSAGE,
       fields: [],
     });
   }

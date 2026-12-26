@@ -14,12 +14,14 @@ logger = logging.getLogger(__name__)
 _LOC_PREFIXES = frozenset({"body", "query", "path", "header", "cookie"})
 _VALUE_ERROR_PREFIX = "Value error, "
 
+SERVICE_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again."
+
 _HTTP_STATUS_ERRORS: dict[int, tuple[str, str]] = {
     401: ("not_authenticated", "Authentication required."),
     404: ("not_found", "Not found."),
     405: ("method_not_allowed", "Method not allowed."),
     422: ("validation_error", "Some fields need your attention."),
-    503: ("service_unavailable", "Service temporarily unavailable."),
+    503: ("service_unavailable", SERVICE_UNAVAILABLE_MESSAGE),
 }
 
 

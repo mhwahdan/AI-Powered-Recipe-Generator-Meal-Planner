@@ -19,7 +19,7 @@ from app.bff.settings import (
     DEFAULT_AUTH_TIMEOUT_SECONDS,
     BffSettings,
 )
-from app.shared.errors import AppError
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError
 from tests.helpers import get_closed_local_port
 
 
@@ -141,8 +141,7 @@ def _assert_service_unavailable(response: Any) -> None:
     body = response.json()
     assert set(body.keys()) == {"code", "message", "fields"}
     assert body["code"] == "service_unavailable"
-    assert isinstance(body["message"], str)
-    assert body["message"].strip() != ""
+    assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
     assert body["fields"] == []
 
 

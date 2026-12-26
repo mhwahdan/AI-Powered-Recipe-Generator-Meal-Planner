@@ -34,6 +34,7 @@ from app.bff.main import create_app as create_bff_app
 from app.bff.sessions import SessionData
 from app.bff.settings import BffSettings
 from app.db.settings import DatabaseSettings
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
 from app.shared.schemas import User
 from tests.helpers import (
     fake_jwks_server as _fake_jwks_server,
@@ -165,8 +166,7 @@ def _assert_service_unavailable(response: Any) -> None:
     body = response.json()
     assert set(body.keys()) == {"code", "message", "fields"}
     assert body["code"] == "service_unavailable"
-    assert isinstance(body["message"], str)
-    assert body["message"].strip() != ""
+    assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
     assert body["fields"] == []
 
 

@@ -23,6 +23,7 @@ from app.api.settings import (
     get_api_settings,
 )
 from app.db.settings import DatabaseSettings
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
 from tests.helpers import get_closed_local_port as _get_closed_local_port
 
 
@@ -220,9 +221,9 @@ def test_health_returns_503_when_database_is_unreachable(
     body = response.json()
     assert set(body.keys()) == {"code", "message", "fields"}
     assert body["code"] == "service_unavailable"
-    assert isinstance(body["message"], str)
-    assert body["message"].strip() != ""
+    assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
     assert body["fields"] == []
+    assert "Database health check failed" in caplog.text
     for leaked in (password, "SELECT", "Traceback"):
         assert leaked not in response.text
         assert leaked not in caplog.text
@@ -255,6 +256,7 @@ def test_health_gives_up_quickly_on_stall_before_login_and_does_not_block_shutdo
             first_body = first.json()
             assert set(first_body.keys()) == {"code", "message", "fields"}
             assert first_body["code"] == "service_unavailable"
+            assert first_body["message"] == SERVICE_UNAVAILABLE_MESSAGE
             assert first_body["fields"] == []
             assert first_elapsed < 1.0
 
@@ -266,6 +268,7 @@ def test_health_gives_up_quickly_on_stall_before_login_and_does_not_block_shutdo
             for response in followups:
                 assert response.status_code == 503
                 assert response.json()["code"] == "service_unavailable"
+                assert response.json()["message"] == SERVICE_UNAVAILABLE_MESSAGE
                 assert response.json()["fields"] == []
 
             assert server.connection_count == 1
@@ -318,6 +321,7 @@ def test_health_stall_after_login_coalesces_repeated_calls_and_recovers() -> Non
                 assert status_code == 503
                 assert set(body.keys()) == {"code", "message", "fields"}
                 assert body["code"] == "service_unavailable"
+                assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
                 assert body["fields"] == []
 
             server.mode = "healthy"

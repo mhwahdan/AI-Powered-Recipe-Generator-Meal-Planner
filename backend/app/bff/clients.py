@@ -12,7 +12,7 @@ from app.bff.settings import (
     DEFAULT_AUTH_TIMEOUT_SECONDS,
     redact_url,
 )
-from app.shared.errors import AppError, Error
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, Error
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,6 @@ class _HttpClient:
     """Shared HTTP client base for BFF upstream services."""
 
     _service_name: str
-    _unavailable_message: str
 
     def __init__(self, base_url: str, *, timeout_seconds: float) -> None:
         self._base_url = base_url.rstrip("/")
@@ -90,7 +89,7 @@ class _HttpClient:
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message=self._unavailable_message,
+                message=SERVICE_UNAVAILABLE_MESSAGE,
             ) from None
 
     def request(
@@ -123,7 +122,6 @@ class CoreApiClient(_HttpClient):
     """HTTP client for calling the core API from the BFF."""
 
     _service_name = "Core API"
-    _unavailable_message = "Core API is unavailable."
 
     def __init__(
         self,
@@ -166,7 +164,7 @@ class CoreApiClient(_HttpClient):
                 raise AppError(
                     status_code=503,
                     code="service_unavailable",
-                    message=self._unavailable_message,
+                    message=SERVICE_UNAVAILABLE_MESSAGE,
                 ) from None
             raise CoreApiError(
                 status_code=response.status_code,
@@ -185,7 +183,7 @@ class CoreApiClient(_HttpClient):
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message=self._unavailable_message,
+                message=SERVICE_UNAVAILABLE_MESSAGE,
             )
 
         if response.status_code == 204 and not response.content:
@@ -203,7 +201,7 @@ class CoreApiClient(_HttpClient):
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message=self._unavailable_message,
+                message=SERVICE_UNAVAILABLE_MESSAGE,
             ) from None
         return ClientResponse(status_code=response.status_code, data=data)
 
@@ -231,7 +229,6 @@ class AuthClient(_HttpClient):
     """HTTP client for calling Supabase Auth from the BFF."""
 
     _service_name = "Auth"
-    _unavailable_message = "Authentication service is unavailable."
 
     def __init__(
         self,

@@ -31,6 +31,7 @@ from app.bff.settings import (
     BffSettings,
     get_bff_settings,
 )
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
 from app.shared.schemas import User
 from tests.helpers import get_closed_local_port
 
@@ -230,8 +231,7 @@ def _assert_service_unavailable(response: object) -> None:
     body = response.json()
     assert set(body.keys()) == {"code", "message", "fields"}
     assert body["code"] == "service_unavailable"
-    assert isinstance(body["message"], str)
-    assert body["message"].strip() != ""
+    assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
     assert body["fields"] == []
 
 
