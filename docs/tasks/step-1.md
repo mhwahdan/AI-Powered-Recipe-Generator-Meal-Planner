@@ -32,7 +32,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 - [x] 1.10 Redis sessions, clients and health
 - [x] 1.11 Register and sign in
 - [x] 1.12 Bootstrap and token renewal
-- [ ] 1.13 Replace a session and sign out
+- [x] 1.13 Replace a session and sign out
 - [ ] 1.14 Demo account
 
 **Containers and pages**
