@@ -1,19 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { login, loginDemo } from "../api/auth";
 import { setBootstrapUser, useBootstrapQuery } from "../api/bootstrap";
-import { extractFormErrors } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { Button } from "../components/Button";
 import { FormField } from "../components/FormField";
 import { FormMessage } from "../components/FormMessage";
+import { useFormErrors } from "../hooks/useFormErrors";
 import styles from "./AuthForm.module.css";
 
 const LOGIN_FIELDS = ["email", "password"] as const;
-type LoginField = (typeof LOGIN_FIELDS)[number];
-type ErrorFocusTarget = LoginField | "form";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -22,50 +20,12 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<LoginField, string>>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [errorFocusCount, setErrorFocusCount] = useState(0);
-
-  const submittingRef = useRef(false);
-  const errorFocusTargetRef = useRef<ErrorFocusTarget | null>(null);
-  const emailInputRef = useRef<HTMLInputElement>(null);
-  const passwordInputRef = useRef<HTMLInputElement>(null);
-  const formErrorRef = useRef<HTMLDivElement>(null);
+  const { fieldErrors, formError, fieldRefs, formErrorRef, beginSubmit, handleError } =
+    useFormErrors(LOGIN_FIELDS);
 
   useEffect(() => {
     document.title = "Sign in - Meal Planner";
   }, []);
-
-  useEffect(() => {
-    if (errorFocusCount === 0) {
-      return;
-    }
-    const target = errorFocusTargetRef.current;
-    errorFocusTargetRef.current = null;
-    if (target === "email") {
-      emailInputRef.current?.focus();
-    } else if (target === "password") {
-      passwordInputRef.current?.focus();
-    } else if (target === "form") {
-      formErrorRef.current?.focus();
-    }
-  }, [errorFocusCount]);
-
-  function handleAuthError(error: unknown, knownFields: readonly LoginField[]) {
-    submittingRef.current = false;
-    const extracted = extractFormErrors(error, knownFields);
-    setFieldErrors(extracted.fieldErrors);
-    setFormError(extracted.formError);
-
-    if (extracted.fieldErrors.email) {
-      errorFocusTargetRef.current = "email";
-    } else if (extracted.fieldErrors.password) {
-      errorFocusTargetRef.current = "password";
-    } else {
-      errorFocusTargetRef.current = "form";
-    }
-    setErrorFocusCount((count) => count + 1);
-  }
 
   const loginMutation = useMutation({
     mutationFn: login,
@@ -74,7 +34,7 @@ export function LoginPage() {
       void navigate("/");
     },
     onError(error) {
-      handleAuthError(error, LOGIN_FIELDS);
+      handleError(error);
     },
   });
 
@@ -85,7 +45,7 @@ export function LoginPage() {
       void navigate("/");
     },
     onError(error) {
-      handleAuthError(error, []);
+      handleError(error, []);
     },
   });
 
@@ -93,22 +53,16 @@ export function LoginPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current || isBusy) {
+    if (!beginSubmit(isBusy)) {
       return;
     }
-    submittingRef.current = true;
-    setFieldErrors({});
-    setFormError(null);
     loginMutation.mutate({ email: email.trim(), password });
   }
 
   function handleDemoLogin() {
-    if (submittingRef.current || isBusy) {
+    if (!beginSubmit(isBusy)) {
       return;
     }
-    submittingRef.current = true;
-    setFieldErrors({});
-    setFormError(null);
     demoLoginMutation.mutate();
   }
 
@@ -138,7 +92,7 @@ export function LoginPage() {
           onChange={(event) => setEmail(event.target.value)}
           error={fieldErrors.email}
           required
-          inputRef={emailInputRef}
+          inputRef={fieldRefs.email}
         />
 
         <FormField
@@ -151,7 +105,7 @@ export function LoginPage() {
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
           required
-          inputRef={passwordInputRef}
+          inputRef={fieldRefs.password}
         />
 
         <Button

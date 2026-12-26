@@ -1,19 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { register } from "../api/auth";
 import { setBootstrapUser } from "../api/bootstrap";
-import { extractFormErrors } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { Button } from "../components/Button";
 import { FormField } from "../components/FormField";
 import { FormMessage } from "../components/FormMessage";
+import { useFormErrors } from "../hooks/useFormErrors";
 import styles from "./AuthForm.module.css";
 
 const REGISTER_FIELDS = ["email", "password"] as const;
-type RegisterField = (typeof REGISTER_FIELDS)[number];
-type ErrorFocusTarget = RegisterField | "form";
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -21,34 +19,12 @@ export function RegisterPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterField, string>>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [errorFocusCount, setErrorFocusCount] = useState(0);
-
-  const submittingRef = useRef(false);
-  const errorFocusTargetRef = useRef<ErrorFocusTarget | null>(null);
-  const emailInputRef = useRef<HTMLInputElement>(null);
-  const passwordInputRef = useRef<HTMLInputElement>(null);
-  const formErrorRef = useRef<HTMLDivElement>(null);
+  const { fieldErrors, formError, fieldRefs, formErrorRef, beginSubmit, handleError } =
+    useFormErrors(REGISTER_FIELDS);
 
   useEffect(() => {
     document.title = "Create an account - Meal Planner";
   }, []);
-
-  useEffect(() => {
-    if (errorFocusCount === 0) {
-      return;
-    }
-    const target = errorFocusTargetRef.current;
-    errorFocusTargetRef.current = null;
-    if (target === "email") {
-      emailInputRef.current?.focus();
-    } else if (target === "password") {
-      passwordInputRef.current?.focus();
-    } else if (target === "form") {
-      formErrorRef.current?.focus();
-    }
-  }, [errorFocusCount]);
 
   const registerMutation = useMutation({
     mutationFn: register,
@@ -57,19 +33,7 @@ export function RegisterPage() {
       void navigate("/");
     },
     onError(error) {
-      submittingRef.current = false;
-      const extracted = extractFormErrors(error, REGISTER_FIELDS);
-      setFieldErrors(extracted.fieldErrors);
-      setFormError(extracted.formError);
-
-      if (extracted.fieldErrors.email) {
-        errorFocusTargetRef.current = "email";
-      } else if (extracted.fieldErrors.password) {
-        errorFocusTargetRef.current = "password";
-      } else {
-        errorFocusTargetRef.current = "form";
-      }
-      setErrorFocusCount((count) => count + 1);
+      handleError(error);
     },
   });
 
@@ -77,12 +41,9 @@ export function RegisterPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current || isBusy) {
+    if (!beginSubmit(isBusy)) {
       return;
     }
-    submittingRef.current = true;
-    setFieldErrors({});
-    setFormError(null);
     registerMutation.mutate({ email: email.trim(), password });
   }
 
@@ -112,7 +73,7 @@ export function RegisterPage() {
           onChange={(event) => setEmail(event.target.value)}
           error={fieldErrors.email}
           required
-          inputRef={emailInputRef}
+          inputRef={fieldRefs.email}
         />
 
         <FormField
@@ -126,7 +87,7 @@ export function RegisterPage() {
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
           required
-          inputRef={passwordInputRef}
+          inputRef={fieldRefs.password}
         />
 
         <Button
