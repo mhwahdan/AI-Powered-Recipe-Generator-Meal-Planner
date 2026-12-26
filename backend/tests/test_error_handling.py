@@ -9,6 +9,7 @@ from pydantic import BaseModel, field_validator
 from app.api.auth import require_access_token
 from app.api.main import create_app as create_api_app
 from app.bff.main import create_app as create_bff_app
+from app.bff.renewal import require_session
 
 APPS: list[tuple[str, str, Callable[[], FastAPI]]] = [
     ("api", "/api", create_api_app),
@@ -69,6 +70,8 @@ def test_unexpected_exception_returns_internal_error_without_details(
     app = factory()
     if name == "api":
         app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
 
     @app.get(f"{prefix}/__test-boom")
     def boom() -> dict[str, str]:
@@ -106,6 +109,8 @@ def test_validation_error_returns_field_errors(
     app = factory()
     if name == "api":
         app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
 
     @app.post(f"{prefix}/__test-validate")
     def validate(payload: _ValidationPayload) -> dict[str, int]:
@@ -161,6 +166,8 @@ def test_validation_error_strips_pydantic_value_error_prefix(
     app = factory()
     if name == "api":
         app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
 
     @app.post(f"{prefix}/__test-value-error")
     def validate(payload: _CustomValidatorPayload) -> dict[str, str]:
@@ -193,6 +200,8 @@ def test_validation_error_for_missing_body_and_invalid_json(
     app = factory()
     if name == "api":
         app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
 
     @app.post(f"{prefix}/__test-validate-body")
     def validate(payload: _ValidationPayload) -> dict[str, int]:
@@ -229,6 +238,8 @@ def test_app_error_returns_configured_error_response(
     app = factory()
     if name == "api":
         app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
 
     @app.get(f"{prefix}/__test-app-error")
     def fail() -> dict[str, str]:

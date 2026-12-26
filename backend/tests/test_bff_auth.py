@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from app.bff.main import create_app
+from app.bff.renewal import require_session
 from app.bff.sessions import (
     SESSION_KEY_PREFIX,
     SESSION_TTL_SECONDS,
@@ -953,6 +954,7 @@ def test_origin_check_covers_all_mutating_methods_before_handler(
     called = False
     with _fake_auth_server() as auth:
         app = _make_app(test_redis_url=test_redis_url, auth_url=auth.url)
+        app.dependency_overrides[require_session] = lambda: None
 
         @app.api_route("/bff/__test-origin", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
         async def handler(request: Request) -> dict[str, bool]:
@@ -1019,6 +1021,7 @@ def test_origin_check_default_ports_and_malformed_values(
     """BFF-11: default ports match and null/malformed origins are refused."""
     with _fake_auth_server() as auth:
         app = _make_app(test_redis_url=test_redis_url, auth_url=auth.url)
+        app.dependency_overrides[require_session] = lambda: None
 
         @app.post("/bff/__test-origin-port")
         def handler() -> dict[str, bool]:
@@ -1040,6 +1043,7 @@ def test_origin_check_refuses_duplicate_origin_headers(test_redis_url: str) -> N
     """BFF-11: duplicate Origin headers are refused."""
     with _fake_auth_server() as auth:
         app = _make_app(test_redis_url=test_redis_url, auth_url=auth.url)
+        app.dependency_overrides[require_session] = lambda: None
 
         @app.post("/bff/__test-origin-dup")
         def handler() -> dict[str, bool]:

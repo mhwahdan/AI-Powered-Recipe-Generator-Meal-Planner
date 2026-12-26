@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.bff.clients import AuthClient, CoreApiClient, CoreApiError
 from app.bff.main import create_app
+from app.bff.renewal import require_session
 from app.bff.settings import (
     DEFAULT_API_TIMEOUT_SECONDS,
     DEFAULT_AUTH_TIMEOUT_SECONDS,
@@ -236,6 +237,7 @@ def test_core_api_errors_pass_through_with_status_and_body_unchanged(
     with _fake_http_server() as server:
         server.set_response(status=status, body=json.dumps(payload).encode("utf-8"))
         app = create_app(settings=_make_settings(api_url=server.url))
+        app.dependency_overrides[require_session] = lambda: None
 
         @app.get("/bff/__test-proxy")
         def proxy(request: Request) -> JSONResponse:
@@ -268,6 +270,7 @@ def test_core_api_invalid_json_or_shape_returns_503_without_leaking(
     with _fake_http_server() as server:
         server.set_response(status=status, body=body, content_type=content_type)
         app = create_app(settings=_make_settings(api_url=server.url))
+        app.dependency_overrides[require_session] = lambda: None
 
         @app.get("/bff/__test-proxy-bad")
         def proxy_bad(request: Request) -> Response:
@@ -291,6 +294,7 @@ def test_unreachable_or_stalling_core_api_returns_503_quickly() -> None:
             api_timeout_seconds=0.25,
         )
     )
+    app_unreachable.dependency_overrides[require_session] = lambda: None
 
     @app_unreachable.get("/bff/__test-api-down")
     def api_down(request: Request) -> JSONResponse:
@@ -308,6 +312,7 @@ def test_unreachable_or_stalling_core_api_returns_503_quickly() -> None:
         app_stall = create_app(
             settings=_make_settings(api_url=server.url, api_timeout_seconds=0.25)
         )
+        app_stall.dependency_overrides[require_session] = lambda: None
 
         @app_stall.get("/bff/__test-api-stall")
         def api_stall(request: Request) -> JSONResponse:
@@ -330,6 +335,7 @@ def test_unreachable_or_stalling_auth_returns_503_quickly() -> None:
             auth_timeout_seconds=0.25,
         )
     )
+    app_unreachable.dependency_overrides[require_session] = lambda: None
 
     @app_unreachable.get("/bff/__test-auth-down")
     def auth_down(request: Request) -> JSONResponse:
@@ -347,6 +353,7 @@ def test_unreachable_or_stalling_auth_returns_503_quickly() -> None:
         app_stall = create_app(
             settings=_make_settings(auth_url=server.url, auth_timeout_seconds=0.25)
         )
+        app_stall.dependency_overrides[require_session] = lambda: None
 
         @app_stall.get("/bff/__test-auth-stall")
         def auth_stall(request: Request) -> JSONResponse:

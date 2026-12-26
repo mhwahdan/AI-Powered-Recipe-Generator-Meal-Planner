@@ -2,19 +2,22 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import jwt
 import pytest
+import yaml
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa, utils
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from jwt.algorithms import ECAlgorithm, RSAAlgorithm
@@ -27,7 +30,11 @@ from app.api.auth import (
 )
 from app.api.main import create_app
 from app.api.settings import DEFAULT_JWKS_TIMEOUT_SECONDS, ApiSettings
+from app.bff.main import create_app as create_bff_app
+from app.bff.sessions import SessionData
+from app.bff.settings import BffSettings
 from app.db.settings import DatabaseSettings
+from app.shared.schemas import User
 from tests.helpers import (
     fake_jwks_server as _fake_jwks_server,
 )
@@ -37,6 +44,11 @@ from tests.helpers import (
 from tests.helpers import (
     valid_claims as _valid_claims,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+API_CONTRACT_PATH = REPO_ROOT / "docs" / "api" / "openapi.yaml"
+BFF_CONTRACT_PATH = REPO_ROOT / "docs" / "api" / "bff.openapi.yaml"
+_PATH_PARAM_RE = re.compile(r"\{[^/]+\}")
 
 
 class _FakeClock:
@@ -559,6 +571,99 @@ def test_non_es256_and_invalid_jwks_entries_are_ignored() -> None:
                 )
 
 
+def _collect_app_routes(app: FastAPI) -> list[tuple[str, str]]:
+    route_methods: list[tuple[str, str]] = []
+    for ctx in iter_route_contexts(app.routes):
+        path = ctx.path
+        assert isinstance(path, str)
+        methods = getattr(ctx.route, "methods", None) or set()
+        for method in sorted(methods):
+            if method == "HEAD":
+                continue
+            route_methods.append((str(method), path))
+    return route_methods
+
+
+def _fill_path_params(path: str) -> str:
+    return _PATH_PARAM_RE.sub(str(uuid.uuid4()), path)
+
+
+def _assert_error_not_authenticated(response: Any, *, require_bearer_header: bool) -> None:
+    assert response.status_code == 401
+    body = response.json()
+    assert set(body.keys()) == {"code", "message", "fields"}
+    assert body["code"] == "not_authenticated"
+    assert isinstance(body["message"], str) and body["message"].strip() != ""
+    assert body["fields"] == []
+    if require_bearer_header:
+        assert response.headers.get("www-authenticate") == "Bearer"
+    else:
+        assert response.headers.get_list("set-cookie") == []
+
+
+def _assert_routes_enforce_auth(
+    client: TestClient,
+    app: FastAPI,
+    public_endpoints: frozenset[tuple[str, str]],
+    *,
+    require_bearer_header: bool,
+) -> list[tuple[str, str]]:
+    route_methods = _collect_app_routes(app)
+    for method, path in route_methods:
+        response = client.request(method, _fill_path_params(path))
+        if (method, path) in public_endpoints:
+            assert response.status_code != 401, (method, path, response.status_code)
+            if method == "GET":
+                assert response.status_code == 200, (method, path, response.status_code)
+            elif (method, path) == ("POST", "/bff/auth/logout"):
+                assert response.status_code == 204, (method, path, response.status_code)
+        else:
+            assert response.status_code == 401, (method, path, response.status_code)
+            _assert_error_not_authenticated(response, require_bearer_header=require_bearer_header)
+    return route_methods
+
+
+def _assert_public_list_matches_contract(
+    public_endpoints: frozenset[tuple[str, str]],
+    contract_path: Path,
+    *,
+    prefix: str,
+) -> None:
+    with contract_path.open(encoding="utf-8") as handle:
+        contract = yaml.safe_load(handle)
+    assert isinstance(contract, dict)
+    doc_pages = {("GET", f"{prefix}/docs"), ("GET", f"{prefix}/openapi.json")}
+    paths = contract.get("paths", {})
+    assert isinstance(paths, dict)
+    for method, path in public_endpoints:
+        if (method, path) in doc_pages:
+            continue
+        path_item = paths.get(path)
+        assert isinstance(path_item, dict), f"Public endpoint {(method, path)} missing in contract"
+        operation = path_item.get(method.lower())
+        assert isinstance(operation, dict), f"Public endpoint {(method, path)} missing in contract"
+        assert operation.get("security") == [], (
+            f"Public endpoint {(method, path)} is not marked security: [] in {contract_path.name}"
+        )
+
+
+def test_public_route_checker_fails_on_unprotected_unlisted_route() -> None:
+    """Meta-test: AC-API-04 route checker fails when a new route is neither protected nor listed."""
+    ad_hoc = FastAPI()
+
+    @ad_hoc.get("/api/__oops-unprotected")
+    def oops() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(ad_hoc) as client, pytest.raises(AssertionError):
+        _assert_routes_enforce_auth(
+            client,
+            ad_hoc,
+            frozenset(),
+            require_bearer_header=True,
+        )
+
+
 def test_every_core_api_route_outside_public_list_requires_token(
     test_database_url: URL,
 ) -> None:
@@ -576,45 +681,172 @@ def test_every_core_api_route_outside_public_list_requires_token(
             ("GET", "/api/openapi.json"),
         }
         assert expected_public == PUBLIC_API_ENDPOINTS
+        _assert_public_list_matches_contract(PUBLIC_API_ENDPOINTS, API_CONTRACT_PATH, prefix="/api")
 
-        route_methods: list[tuple[str, str]] = []
-        for ctx in iter_route_contexts(app.routes):
-            path = ctx.path
-            assert isinstance(path, str)
-            methods = getattr(ctx.route, "methods", None) or set()
-            for method in sorted(methods):
-                if method == "HEAD":
-                    continue
-                route_methods.append((str(method), path))
-
-        assert ("GET", "/api/me") in route_methods
         with TestClient(app) as client:
-            for method, path in route_methods:
-                response = client.request(method, path)
-                if (method, path) in PUBLIC_API_ENDPOINTS:
-                    assert response.status_code == 200, (method, path, response.status_code)
-                else:
-                    assert response.status_code == 401, (method, path, response.status_code)
-                    _assert_not_authenticated(response)
+            route_methods = _assert_routes_enforce_auth(
+                client,
+                app,
+                PUBLIC_API_ENDPOINTS,
+                require_bearer_header=True,
+            )
+            assert ("GET", "/api/me") in route_methods
 
-            # Default-deny: an ad-hoc route without an explicit auth dependency is protected.
+            # Default-deny: ad-hoc routes without an explicit auth dependency are protected.
             @app.get("/api/__unlisted-protected")
             def unlisted() -> dict[str, bool]:
                 return {"ok": True}
 
             prefixed = APIRouter()
 
-            @prefixed.get("/__prefixed-protected")
+            @prefixed.post("/__prefixed-protected")
             def prefixed_protected() -> dict[str, bool]:
                 return {"ok": True}
 
             app.include_router(prefixed, prefix="/api")
 
-            for protected_path in ("/api/__unlisted-protected", "/api/__prefixed-protected"):
-                _assert_not_authenticated(client.get(protected_path))
-                ok = client.get(protected_path, headers={"Authorization": f"Bearer {token}"})
-                assert ok.status_code == 200, protected_path
-                assert ok.json() == {"ok": True}
+            @app.get("/api/__items/{item_id}")
+            def item_detail(item_id: uuid.UUID) -> dict[str, str]:
+                return {"id": str(item_id)}
+
+            _assert_routes_enforce_auth(
+                client,
+                app,
+                PUBLIC_API_ENDPOINTS,
+                require_bearer_header=True,
+            )
+            sample_id = uuid.uuid4()
+            for method, path in (
+                ("GET", "/api/__unlisted-protected"),
+                ("POST", "/api/__prefixed-protected"),
+                ("GET", f"/api/__items/{sample_id}"),
+            ):
+                ok = client.request(method, path, headers={"Authorization": f"Bearer {token}"})
+                assert ok.status_code == 200, (method, path)
+
+
+def test_every_bff_route_outside_public_list_requires_session(
+    test_database_url: URL,
+    test_redis_url: str,
+    test_auth_url: str,
+) -> None:
+    """AC-API-04, API-04: every BFF route outside PUBLIC_BFF_ENDPOINTS returns 401."""
+    from datetime import UTC, datetime, timedelta
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from app.bff.renewal import PUBLIC_BFF_ENDPOINTS
+    from app.bff.sessions import session_key
+
+    # Tiny HTTP bridge exposing /api/config so public GET /bff/bootstrap returns 200.
+    class _ConfigHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/api/config":
+                body = json.dumps({"sample_mode": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
+
+    _ = test_database_url
+    config_server = ThreadingHTTPServer(("127.0.0.1", 0), _ConfigHandler)
+    config_server.daemon_threads = True
+    config_thread = threading.Thread(target=config_server.serve_forever, daemon=True)
+    config_thread.start()
+    created_token: str | None = None
+    try:
+        config_url = f"http://127.0.0.1:{int(config_server.server_address[1])}"
+        app = create_bff_app(
+            settings=BffSettings(
+                redis_url=test_redis_url,
+                api_url=config_url,
+                auth_url=test_auth_url,
+            )
+        )
+
+        expected_public = {
+            ("GET", "/bff/health"),
+            ("GET", "/bff/bootstrap"),
+            ("POST", "/bff/auth/register"),
+            ("POST", "/bff/auth/login"),
+            ("POST", "/bff/auth/logout"),
+            ("GET", "/bff/docs"),
+            ("GET", "/bff/openapi.json"),
+        }
+        assert expected_public == PUBLIC_BFF_ENDPOINTS
+        _assert_public_list_matches_contract(PUBLIC_BFF_ENDPOINTS, BFF_CONTRACT_PATH, prefix="/bff")
+
+        with TestClient(app) as client:
+            _assert_routes_enforce_auth(
+                client,
+                app,
+                PUBLIC_BFF_ENDPOINTS,
+                require_bearer_header=False,
+            )
+
+            # Default-deny: ad-hoc routes without an explicit auth dependency are protected.
+            @app.get("/bff/__unlisted-protected")
+            def unlisted() -> dict[str, bool]:
+                return {"ok": True}
+
+            prefixed = APIRouter()
+
+            @prefixed.post("/__prefixed-protected")
+            def prefixed_protected() -> dict[str, bool]:
+                return {"ok": True}
+
+            app.include_router(prefixed, prefix="/bff")
+
+            @app.get("/bff/__items/{item_id}")
+            def item_detail(item_id: uuid.UUID) -> dict[str, str]:
+                return {"id": str(item_id)}
+
+            _assert_routes_enforce_auth(
+                client,
+                app,
+                PUBLIC_BFF_ENDPOINTS,
+                require_bearer_header=False,
+            )
+
+            # Unknown cookie is also rejected with 401.
+            unknown = client.get(
+                "/bff/__unlisted-protected",
+                headers={"Cookie": "session=unknown-session-token"},
+            )
+            _assert_error_not_authenticated(unknown, require_bearer_header=False)
+
+            # Valid Redis session is allowed through.
+            created_token = app.state.session_store.create(
+                SessionData(
+                    user=User(id=uuid.uuid4(), email="ac-api-04@example.com"),
+                    access_token="dummy-access-token",
+                    refresh_token="dummy-refresh-token",
+                    access_token_expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                )
+            )
+            sample_id = uuid.uuid4()
+            for method, path in (
+                ("GET", "/bff/__unlisted-protected"),
+                ("POST", "/bff/__prefixed-protected"),
+                ("GET", f"/bff/__items/{sample_id}"),
+            ):
+                ok = client.request(method, path, headers={"Cookie": f"session={created_token}"})
+                assert ok.status_code == 200, (method, path)
+    finally:
+        if created_token is not None:
+            import redis
+
+            with redis.Redis.from_url(test_redis_url, decode_responses=True) as r:
+                r.delete(session_key(created_token))
+        config_server.shutdown()
+        config_server.server_close()
+        config_thread.join(timeout=2.0)
 
 
 def test_ac_api_05_core_api_accepts_token_from_real_supabase_auth(
