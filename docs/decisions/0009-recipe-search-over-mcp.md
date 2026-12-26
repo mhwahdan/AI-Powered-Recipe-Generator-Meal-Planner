@@ -1,6 +1,6 @@
 # 0009: Real recipes as inspiration, through an MCP server
 
-**Status:** Proposed, for optional step 6
+**Status:** Accepted, with the details in the step 6 spec
 
 **Context.** Gemini writes recipes from what it already knows. Showing it a few real recipes could give more grounded ideas, and lets us link to where an idea came from.
 
