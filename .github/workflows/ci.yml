@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks v8.30.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          sha256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          archive="${RUNNER_TEMP}/gitleaks_${version}_linux_x64.tar.gz"
+          bin_dir="${RUNNER_TEMP}/gitleaks-bin"
+          curl -fsSL -o "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+          echo "${sha256}  ${archive}" | sha256sum -c -
+          mkdir -p "${bin_dir}"
+          tar -xzf "${archive}" -C "${bin_dir}" gitleaks
+          chmod +x "${bin_dir}/gitleaks"
+          echo "${bin_dir}" >> "${GITHUB_PATH}"
+
+      - name: Scan full Git history for secrets
+        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Check types
+        run: uv run mypy .
+
+      - name: Check import rules
+        run: uv run lint-imports
+
+      - name: Run tests
+        run: uv run pytest
+
+  contracts:
+    name: contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Validate OpenAPI contracts
+        run: uvx openapi-spec-validator==0.9.0 --schema 3.1 docs/api/openapi.yaml docs/api/bff.openapi.yaml
+
+  ci-passed:
+    name: ci-passed
+    needs: [secrets, backend, contracts]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all required jobs succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          if not needs:
+              print("No upstream job results found.", file=sys.stderr)
+              sys.exit(1)
+
+          failed = []
+          for name, info in sorted(needs.items()):
+              result = info.get("result")
+              print(f"{name}: {result}")
+              if result != "success":
+                  failed.append((name, result))
+
+          if failed:
+              print(f"Failing upstream jobs: {failed}", file=sys.stderr)
+              sys.exit(1)
+          PY
