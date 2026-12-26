@@ -81,8 +81,9 @@ Each feature spec adds its operations to the BFF contract.
 ### Technology
 
 - **Accounts:** Supabase Auth, `supabase/gotrue:v2.200.0`. See decision 0012.
-- **Backend:** Python 3.13, FastAPI, httpx2, PyJWT with cryptography, redis-py, import-linter, google-genai, RQ, mcp, SQLAlchemy 2 (synchronous) with psycopg 3, Alembic, `uv`, ruff, mypy, pytest
-- **Frontend:** Node 24, TypeScript in strict mode, React, Vite, React Router, TanStack Query, `openapi-typescript` with `openapi-fetch`, CSS Modules, ESLint, Prettier, npm
+- **Backend:** Python 3.13, FastAPI with uvicorn, httpx2, PyJWT with cryptography, redis-py, import-linter, google-genai, RQ, mcp, SQLAlchemy 2 (synchronous) with psycopg 3, Alembic, `uv`, ruff, mypy, pytest
+- **Frontend:** Node 24, TypeScript in strict mode, React with react-dom, Vite with its React plugin, React Router, TanStack Query, `openapi-typescript` with `openapi-fetch`, CSS Modules, ESLint with its TypeScript, React hooks and accessibility plugins, Prettier, npm
+- **Web server:** the official nginx image
 - **Quality tools:** Playwright, Schemathesis and Gitleaks. See decision 0010.
 - **Development aid, optional:** Graphify, a local map of the code. See decision 0007.
 - Use current stable library versions and commit the lockfiles.

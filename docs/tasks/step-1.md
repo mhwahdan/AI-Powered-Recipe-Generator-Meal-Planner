@@ -36,7 +36,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 - [x] 1.14 Demo account
 
 **Containers and pages**
-- [ ] 1.15 Remaining backend containers
+- [x] 1.15 Remaining backend containers
 - [ ] 1.16 Frontend project and container
 - [ ] 1.17 Login and register pages
 - [ ] 1.18 Protected pages, header and sign-out
