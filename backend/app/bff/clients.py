@@ -226,6 +226,16 @@ class CoreApiClient(_HttpClient):
             ) from None
         return ClientResponse(status_code=response.status_code, data=data)
 
+    def put(
+        self,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        json: Any = None,
+    ) -> ClientResponse:
+        return self.request("PUT", path, access_token=access_token, params=params, json=json)
+
     def delete(
         self,
         path: str,

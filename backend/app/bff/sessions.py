@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import math
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -23,6 +24,22 @@ logger = logging.getLogger(__name__)
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 SESSION_TOKEN_BYTES = 32
 SESSION_KEY_PREFIX = "session:"
+SESSION_LOCK_KEY_PREFIX = "session_lock:"
+
+_CAS_SESSION_LUA = """
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    redis.call("SET", KEYS[1], ARGV[2], "XX", "KEEPTTL")
+    return 1
+end
+return 0
+"""
+
+_DELETE_IF_UNCHANGED_LUA = """
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+end
+return 0
+"""
 
 
 class SessionStoreError(Exception):
@@ -37,6 +54,12 @@ def session_key(token: str) -> str:
     """Map a session token to its Redis key using SHA-256."""
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     return f"{SESSION_KEY_PREFIX}{digest}"
+
+
+def session_lock_key(token: str) -> str:
+    """Map a session token to its Redis refresh-lock key using SHA-256."""
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return f"{SESSION_LOCK_KEY_PREFIX}{digest}"
 
 
 @dataclass(frozen=True)
@@ -101,6 +124,17 @@ class SessionData:
         )
 
 
+@dataclass(frozen=True)
+class SessionEntry:
+    """Session data paired with its exact serialized JSON in Redis for CAS updates."""
+
+    session: SessionData
+    raw: str = field(repr=False)
+
+    def __repr__(self) -> str:
+        return f"SessionEntry(session={self.session!r})"
+
+
 class SessionStore:
     """Stores browser sessions in Redis under SHA-256 hashes with a fixed 7-day expiry."""
 
@@ -123,6 +157,8 @@ class SessionStore:
             socket_timeout=socket_timeout_seconds,
             retry_on_timeout=False,
         )
+        self._cas_script = self._client.register_script(_CAS_SESSION_LUA)
+        self._delete_if_eq_script = self._client.register_script(_DELETE_IF_UNCHANGED_LUA)
 
     def __repr__(self) -> str:
         return f"SessionStore(redis_url={self._redacted_url!r}, ttl_seconds={self._ttl_seconds!r})"
@@ -158,8 +194,8 @@ class SessionStore:
             raise SessionStoreError("Could not store session.", cause_name="StoreFailed")
         return token
 
-    def get(self, token: str) -> SessionData | None:
-        """Read a session by plain token, returning None if missing or corrupted."""
+    def get_with_raw(self, token: str) -> SessionEntry | None:
+        """Read a session and its raw Redis JSON, returning None if missing or corrupted."""
         if not token:
             return None
         try:
@@ -172,10 +208,82 @@ class SessionStore:
         if raw is None or not isinstance(raw, str):
             return None
         try:
-            return SessionData.from_json(raw)
+            return SessionEntry(session=SessionData.from_json(raw), raw=raw)
         except (TypeError, ValueError):
             logger.warning("Ignoring corrupted session entry in Redis")
             return None
+
+    def get(self, token: str) -> SessionData | None:
+        """Read a session by plain token, returning None if missing or corrupted."""
+        entry = self.get_with_raw(token)
+        return None if entry is None else entry.session
+
+    def compare_and_swap(
+        self,
+        token: str,
+        expected_raw: str,
+        session: SessionData,
+    ) -> SessionEntry | None:
+        """Update a session only if its current Redis value still matches expected_raw."""
+        if not token:
+            return None
+        new_raw = session.to_json()
+        try:
+            swapped = self._cas_script(keys=[session_key(token)], args=[expected_raw, new_raw])
+        except (RedisError, OSError) as exc:
+            raise SessionStoreError(
+                "Redis is unavailable.",
+                cause_name=type(exc).__name__,
+            ) from None
+        if swapped == 1:
+            return SessionEntry(session=session, raw=new_raw)
+        return None
+
+    def delete_if_unchanged(self, token: str, expected_raw: str) -> bool:
+        """Delete a session only if its current Redis value still matches expected_raw."""
+        if not token:
+            return False
+        try:
+            deleted = self._delete_if_eq_script(keys=[session_key(token)], args=[expected_raw])
+        except (RedisError, OSError) as exc:
+            raise SessionStoreError(
+                "Redis is unavailable.",
+                cause_name=type(exc).__name__,
+            ) from None
+        return bool(deleted == 1)
+
+    def acquire_refresh_lock(self, token: str, *, ttl_seconds: float) -> str | None:
+        """Acquire a per-session Redis lock with a bounded TTL, returning its owner token."""
+        if not token:
+            return None
+        ttl_ms = max(1, math.ceil(ttl_seconds * 1000))
+        owner = secrets.token_hex(16)
+        try:
+            acquired = self._client.set(
+                session_lock_key(token),
+                owner,
+                nx=True,
+                px=ttl_ms,
+            )
+        except (RedisError, OSError) as exc:
+            raise SessionStoreError(
+                "Redis is unavailable.",
+                cause_name=type(exc).__name__,
+            ) from None
+        return owner if acquired else None
+
+    def release_refresh_lock(self, token: str, owner: str) -> bool:
+        """Release the per-session Redis lock only if it is still held by owner."""
+        if not token or not owner:
+            return False
+        try:
+            released = self._delete_if_eq_script(keys=[session_lock_key(token)], args=[owner])
+        except (RedisError, OSError) as exc:
+            raise SessionStoreError(
+                "Redis is unavailable.",
+                cause_name=type(exc).__name__,
+            ) from None
+        return bool(released == 1)
 
     def update(self, token: str, session: SessionData) -> bool:
         """Replace an existing session without extending its TTL or recreating deleted keys."""
