@@ -3,11 +3,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
+from app.api.auth import get_current_user
 from app.api.schemas import PublicConfig
 from app.api.settings import ApiSettings
 from app.db.health import DatabaseHealthCheckError, DatabaseHealthProbe
 from app.shared.errors import AppError, Error
-from app.shared.schemas import Health
+from app.shared.schemas import Health, User
 
 logger = logging.getLogger(__name__)
 
@@ -63,3 +64,21 @@ def get_config(
     settings: Annotated[ApiSettings, Depends(_get_api_settings)],
 ) -> PublicConfig:
     return PublicConfig(sample_mode=settings.sample_mode)
+
+
+@router.get(
+    "/api/me",
+    operation_id="getCurrentUser",
+    summary="Get the user the access token belongs to",
+    response_model=User,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        }
+    },
+)
+def get_me(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    return current_user
