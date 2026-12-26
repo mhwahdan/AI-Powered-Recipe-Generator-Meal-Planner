@@ -11,6 +11,15 @@ CORE_API_ENV_VARS: tuple[str, ...] = (
     "GEMINI_API_KEY",
 )
 
+BFF_ENV_VARS: tuple[str, ...] = (
+    "REDIS_URL",
+    "API_URL",
+    "AUTH_URL",
+    "COOKIE_SECURE",
+    "DEMO_ACCOUNT_ENABLED",
+    "DEMO_PASSWORD",
+)
+
 
 def clear_core_api_env() -> None:
     """Remove core API environment variables so tests ignore host shell settings."""
@@ -18,4 +27,11 @@ def clear_core_api_env() -> None:
         os.environ.pop(name, None)
 
 
+def clear_bff_env() -> None:
+    """Remove BFF environment variables so tests ignore host shell settings."""
+    for name in BFF_ENV_VARS:
+        os.environ.pop(name, None)
+
+
 clear_core_api_env()
+clear_bff_env()

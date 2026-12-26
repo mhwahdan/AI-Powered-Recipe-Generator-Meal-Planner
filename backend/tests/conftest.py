@@ -9,18 +9,20 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from tests import clear_core_api_env
+from tests import clear_bff_env, clear_core_api_env
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://postgres:postgres@127.0.0.1:55432/meal_planner_test"
 )
 DEFAULT_TEST_AUTH_URL = "http://127.0.0.1:59999"
+DEFAULT_TEST_REDIS_URL = "redis://127.0.0.1:56379/0"
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Ensure core API env vars are cleared before any test module imports app code."""
+    """Ensure app env vars are cleared before any test module imports app code."""
     _ = config
     clear_core_api_env()
+    clear_bff_env()
 
 
 def resolve_test_database_url(raw_url: str | None = None) -> URL:
@@ -42,6 +44,12 @@ def resolve_test_auth_url(raw_url: str | None = None) -> str:
     """Resolve the Supabase Auth URL used by integration tests."""
     candidate = raw_url if raw_url is not None else os.environ.get("TEST_AUTH_URL")
     return (candidate or DEFAULT_TEST_AUTH_URL).strip().rstrip("/")
+
+
+def resolve_test_redis_url(raw_url: str | None = None) -> str:
+    """Resolve the Redis URL used by integration tests."""
+    candidate = raw_url if raw_url is not None else os.environ.get("TEST_REDIS_URL")
+    return (candidate or DEFAULT_TEST_REDIS_URL).strip()
 
 
 def _truncate_app_tables(engine: Engine) -> None:
@@ -90,6 +98,11 @@ def test_database_url() -> URL:
 @pytest.fixture(scope="session")
 def test_auth_url() -> str:
     return resolve_test_auth_url()
+
+
+@pytest.fixture(scope="session")
+def test_redis_url() -> str:
+    return resolve_test_redis_url()
 
 
 @pytest.fixture(scope="session")

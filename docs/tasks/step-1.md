@@ -29,7 +29,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 - [x] 1.09 Run Supabase Auth
 
 **BFF**
-- [ ] 1.10 Redis sessions, clients and health
+- [x] 1.10 Redis sessions, clients and health
 - [ ] 1.11 Register and sign in
 - [ ] 1.12 Bootstrap and token renewal
 - [ ] 1.13 Replace a session and sign out
