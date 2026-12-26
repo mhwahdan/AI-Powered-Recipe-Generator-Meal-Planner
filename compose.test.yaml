@@ -12,7 +12,8 @@ services:
     ports:
       - "127.0.0.1:${TEST_DB_PORT:-55432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d meal_planner_test"]
+      # Check over TCP: on first start, the image runs a temporary server that only uses the Unix socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d meal_planner_test"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -42,7 +43,8 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d meal_planner_auth_test"]
+      # Check over TCP: on first start, the image runs a temporary server that only uses the Unix socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d meal_planner_auth_test"]
       interval: 2s
       timeout: 3s
       retries: 20
