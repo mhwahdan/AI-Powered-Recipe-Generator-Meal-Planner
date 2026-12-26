@@ -22,7 +22,9 @@ export function AuthCard({
       <div className={styles.card}>
         <header className={styles.header}>
           {brand ? <p className={styles.brand}>{brand}</p> : null}
-          <h1 className={styles.title}>{title}</h1>
+          <h1 className={styles.title} tabIndex={-1}>
+            {title}
+          </h1>
           {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
         </header>
         <div className={styles.body}>{children}</div>

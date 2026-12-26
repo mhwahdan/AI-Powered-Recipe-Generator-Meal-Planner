@@ -1,5 +1,4 @@
 .button {
-  width: 100%;
   min-height: 2.75rem;
   padding: var(--space-2) var(--space-4);
   display: inline-flex;
@@ -13,6 +12,16 @@
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.autoWidth {
+  width: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .button:focus-visible {

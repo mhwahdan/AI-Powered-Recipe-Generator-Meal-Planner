@@ -1,21 +1,116 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { BrowserRouter, Route, Routes } from "react-router";
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
 
-import { useBootstrapQuery } from "./api/bootstrap";
+import {
+  bootstrapQueryKey,
+  clearNonBootstrapCache,
+  clearSignedOutRedirect,
+  isSignedOutRedirect,
+  useBootstrapQuery,
+} from "./api/bootstrap";
 import { getErrorMessage } from "./api/errors";
-import { queryClient } from "./api/queryClient";
+import { queryClient, setNotAuthenticatedHandler } from "./api/queryClient";
+import { AppLayout } from "./components/AppLayout";
 import { AuthCard } from "./components/AuthCard";
 import { Button } from "./components/Button";
 import { FormMessage } from "./components/FormMessage";
-import { HomePlaceholderPage } from "./pages/HomePlaceholderPage";
+import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { buildLoginPath, getNextFromSearch } from "./routing/safeNext";
 import styles from "./App.module.css";
 
+function RedirectIfAuthenticated() {
+  const location = useLocation();
+  const { data: bootstrap } = useBootstrapQuery();
+
+  useEffect(() => {
+    clearSignedOutRedirect();
+  }, []);
+
+  if (bootstrap?.user) {
+    return <Navigate to={getNextFromSearch(location.search)} replace />;
+  }
+
+  return <Outlet />;
+}
+
+function RequireAuth() {
+  const location = useLocation();
+  const { data: bootstrap } = useBootstrapQuery();
+
+  if (!bootstrap?.user) {
+    const to = isSignedOutRedirect() ? "/login" : buildLoginPath(location);
+    return <Navigate to={to} replace />;
+  }
+
+  return <AppLayout />;
+}
+
+function RouteFocusManager() {
+  const location = useLocation();
+  const previousPathnameRef = useRef(location.pathname);
+
+  useEffect(() => {
+    if (previousPathnameRef.current === location.pathname) {
+      return;
+    }
+    previousPathnameRef.current = location.pathname;
+    if (location.hash === "#main-content") {
+      return;
+    }
+    const target =
+      document.querySelector<HTMLElement>("h1[tabindex='-1']") ??
+      document.getElementById("main-content");
+    target?.focus();
+  }, [location.pathname, location.hash]);
+
+  return null;
+}
+
 function BootstrapGate() {
+  const navigate = useNavigate();
   const { isPending, isError, error, isFetching, errorUpdatedAt, refetch } = useBootstrapQuery();
   const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setNotAuthenticatedHandler(() => {
+      void navigate(buildLoginPath(window.location), { replace: true });
+    });
+    return () => {
+      setNotAuthenticatedHandler(null);
+    };
+  }, [navigate]);
+
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      if (!event.persisted) {
+        return;
+      }
+      clearNonBootstrapCache(queryClient);
+      void queryClient.resetQueries({ queryKey: bootstrapQueryKey });
+    }
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isPending || isError) {
+      document.title = "Meal Planner";
+    }
+  }, [isPending, isError]);
 
   useEffect(() => {
     if (isError) {
@@ -54,12 +149,19 @@ function BootstrapGate() {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={<HomePlaceholderPage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="*" element={<HomePlaceholderPage />} />
-    </Routes>
+    <>
+      <RouteFocusManager />
+      <Routes>
+        <Route element={<RedirectIfAuthenticated />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+        </Route>
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </>
   );
 }
 
