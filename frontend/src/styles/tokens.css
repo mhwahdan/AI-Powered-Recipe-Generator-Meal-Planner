@@ -78,3 +78,9 @@ a:hover {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/* Suppress focus frame on headings and main landmarks focused programmatically on route changes. */
+:where(h1, h2, h3, h4, h5, h6, main)[tabindex="-1"]:focus,
+:where(h1, h2, h3, h4, h5, h6, main)[tabindex="-1"]:focus-visible {
+  outline: none;
+}

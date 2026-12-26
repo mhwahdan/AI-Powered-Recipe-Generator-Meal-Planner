@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
 
-import styles from "./NotFoundPage.module.css";
+import { Card } from "../components/Card";
 
 export function NotFoundPage() {
   useEffect(() => {
@@ -9,14 +9,11 @@ export function NotFoundPage() {
   }, []);
 
   return (
-    <section className={styles.card}>
-      <h1 className={styles.title} tabIndex={-1}>
-        Page not found
-      </h1>
-      <p className={styles.text}>The page you are looking for doesn&apos;t exist.</p>
-      <p className={styles.linkRow}>
+    <Card title="Page not found">
+      <p>The page you are looking for doesn&apos;t exist.</p>
+      <p>
         <Link to="/">Go back home</Link>
       </p>
-    </section>
+    </Card>
   );
 }
