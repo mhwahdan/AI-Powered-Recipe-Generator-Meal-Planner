@@ -18,7 +18,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 **Foundations**
 - [x] 1.01 Repository files and secret scanning
 - [x] 1.02 Two empty backend apps with shared error handling
-- [ ] 1.03 Contract test
+- [x] 1.03 Contract test
 - [ ] 1.04 First CI jobs
 
 **Core API and Supabase Auth**
