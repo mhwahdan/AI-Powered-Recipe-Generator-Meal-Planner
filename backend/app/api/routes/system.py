@@ -2,12 +2,10 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import Engine
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.schemas import PublicConfig
 from app.api.settings import ApiSettings
-from app.db.session import check_database_health
+from app.db.health import DatabaseHealthCheckError, DatabaseHealthProbe
 from app.shared.errors import AppError, Error
 from app.shared.schemas import Health
 
@@ -22,10 +20,10 @@ def _get_api_settings(request: Request) -> ApiSettings:
     return settings
 
 
-def _get_health_engine(request: Request) -> Engine:
-    engine = request.app.state.health_engine
-    assert isinstance(engine, Engine)
-    return engine
+def _get_health_probe(request: Request) -> DatabaseHealthProbe:
+    probe = request.app.state.health_probe
+    assert isinstance(probe, DatabaseHealthProbe)
+    return probe
 
 
 @router.get(
@@ -41,12 +39,12 @@ def _get_health_engine(request: Request) -> Engine:
     },
 )
 def get_health(
-    health_engine: Annotated[Engine, Depends(_get_health_engine)],
+    health_probe: Annotated[DatabaseHealthProbe, Depends(_get_health_probe)],
 ) -> Health:
     try:
-        check_database_health(health_engine)
-    except SQLAlchemyError as exc:
-        logger.warning("Database health check failed (%s)", type(exc).__name__)
+        health_probe.check()
+    except DatabaseHealthCheckError as exc:
+        logger.warning("Database health check failed (%s)", exc.cause_name or type(exc).__name__)
         raise AppError(
             status_code=503,
             code="service_unavailable",
