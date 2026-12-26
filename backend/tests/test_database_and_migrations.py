@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -5,6 +7,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.db.base import APP_SCHEMA, NAMING_CONVENTION, Base
@@ -50,10 +53,16 @@ def test_database_settings_from_env_and_password_masking() -> None:
     assert fallback_settings.url.password == special_password
     assert fallback_settings.url.port == 55432
     assert fallback_settings.connect_timeout == 3
-    assert fallback_settings.echo is True
+    assert not hasattr(fallback_settings, "echo")
     assert special_password not in repr(fallback_settings)
     assert special_password not in str(fallback_settings)
     assert special_password not in fallback_settings.redacted_url
+
+    engine = create_db_engine(fallback_settings)
+    try:
+        assert not engine.echo
+    finally:
+        engine.dispose()
 
     with pytest.raises(ValueError, match="PostgreSQL"):
         get_database_settings({"DATABASE_URL": "sqlite:///local.db"})
@@ -102,16 +111,36 @@ def _get_current_revision(engine: Engine) -> str | None:
         return context.get_current_revision()
 
 
+def _has_app_schema(engine: Engine) -> bool:
+    with engine.connect() as connection:
+        found = connection.execute(
+            text("SELECT 1 FROM information_schema.schemata WHERE schema_name = :schema"),
+            {"schema": APP_SCHEMA},
+        ).scalar_one_or_none()
+    return found is not None
+
+
+def test_migrations_fail_when_app_schema_is_missing(uninitialized_database_url: URL) -> None:
+    """GEN-09, SET-02: migrations fail without creating schema app when setup has not run."""
+    engine = create_db_engine(database_url=uninitialized_database_url)
+    try:
+        assert _has_app_schema(engine) is False
+
+        with pytest.raises(ProgrammingError):
+            upgrade_database(uninitialized_database_url)
+
+        assert _has_app_schema(engine) is False
+    finally:
+        engine.dispose()
+
+
 def test_migrations_run_on_empty_database_and_can_be_undone(empty_database_url: URL) -> None:
     """GEN-09: migrations apply cleanly to an empty database, are idempotent, and downgrade."""
     engine = create_db_engine(database_url=empty_database_url)
     try:
-        with engine.connect() as connection:
-            has_app_schema = connection.execute(
-                text("SELECT 1 FROM information_schema.schemata WHERE schema_name = :schema"),
-                {"schema": APP_SCHEMA},
-            ).scalar_one_or_none()
-        assert has_app_schema is None
+        assert _has_app_schema(engine) is True
+        assert _get_app_tables(engine) == []
+        assert _get_current_revision(engine) is None
 
         config = build_alembic_config(empty_database_url)
         expected_head = ScriptDirectory.from_config(config).get_current_head()
@@ -133,6 +162,18 @@ def test_migrations_run_on_empty_database_and_can_be_undone(empty_database_url: 
         assert _get_current_revision(engine) == expected_head
     finally:
         engine.dispose()
+
+
+def test_migrations_do_not_disable_existing_loggers(empty_database_url: URL) -> None:
+    """GEN-09: running Alembic migrations keeps pre-existing app loggers enabled."""
+    probe_logger = logging.getLogger("app.test_migration_logger_probe")
+    probe_logger.disabled = False
+    probe_logger.setLevel(logging.INFO)
+
+    upgrade_database(empty_database_url)
+
+    assert probe_logger.disabled is False
+    assert probe_logger.isEnabledFor(logging.INFO) is True
 
 
 def _include_name(

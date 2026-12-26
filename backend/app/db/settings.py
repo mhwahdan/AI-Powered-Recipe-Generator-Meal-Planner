@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from sqlalchemy.engine import URL, make_url
 
 _POSTGRES_DRIVERS = frozenset({"postgres", "postgresql", "postgresql+psycopg"})
-_TRUTHY_VALUES = frozenset({"1", "true", "yes"})
 
 
 def normalize_database_url(raw_url: str | URL) -> URL:
@@ -20,7 +19,6 @@ def normalize_database_url(raw_url: str | URL) -> URL:
 class DatabaseSettings:
     url: URL = field(repr=False)
     connect_timeout: int = 5
-    echo: bool = False
 
     @property
     def redacted_url(self) -> str:
@@ -28,15 +26,8 @@ class DatabaseSettings:
 
     def __repr__(self) -> str:
         return (
-            f"DatabaseSettings(url={self.redacted_url!r}, "
-            f"connect_timeout={self.connect_timeout!r}, echo={self.echo!r})"
+            f"DatabaseSettings(url={self.redacted_url!r}, connect_timeout={self.connect_timeout!r})"
         )
-
-
-def _parse_bool(raw: str | None) -> bool:
-    if raw is None:
-        return False
-    return raw.strip().lower() in _TRUTHY_VALUES
 
 
 def get_database_settings(environ: Mapping[str, str] | None = None) -> DatabaseSettings:
@@ -61,5 +52,4 @@ def get_database_settings(environ: Mapping[str, str] | None = None) -> DatabaseS
         )
 
     connect_timeout = int(env.get("DB_CONNECT_TIMEOUT", "5"))
-    echo = _parse_bool(env.get("DB_ECHO"))
-    return DatabaseSettings(url=url, connect_timeout=connect_timeout, echo=echo)
+    return DatabaseSettings(url=url, connect_timeout=connect_timeout)

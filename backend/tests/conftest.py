@@ -61,6 +61,11 @@ def _psycopg_conninfo(url: URL) -> str:
     return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
+def _create_app_schema(database_url: URL) -> None:
+    with psycopg.connect(_psycopg_conninfo(database_url), autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(APP_SCHEMA)))
+
+
 @pytest.fixture(scope="session")
 def test_database_url() -> URL:
     return resolve_test_database_url()
@@ -68,6 +73,7 @@ def test_database_url() -> URL:
 
 @pytest.fixture(scope="session")
 def _session_db_engine(test_database_url: URL) -> Iterator[Engine]:
+    _create_app_schema(test_database_url)
     upgrade_database(test_database_url)
     engine = create_db_engine(database_url=test_database_url)
     try:
@@ -99,8 +105,8 @@ def db_session(db_engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture()
-def empty_database_url(test_database_url: URL) -> Iterator[URL]:
-    """Create and drop a brand-new empty PostgreSQL database for migration tests."""
+def uninitialized_database_url(test_database_url: URL) -> Iterator[URL]:
+    """Create and drop a brand-new empty PostgreSQL database without the app schema."""
     db_name = f"meal_planner_empty_{uuid.uuid4().hex[:8]}_test"
     maintenance_url = test_database_url.set(database="postgres")
     with psycopg.connect(_psycopg_conninfo(maintenance_url), autocommit=True) as conn:
@@ -113,3 +119,10 @@ def empty_database_url(test_database_url: URL) -> Iterator[URL]:
             conn.execute(
                 sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db_name))
             )
+
+
+@pytest.fixture()
+def empty_database_url(uninitialized_database_url: URL) -> URL:
+    """Provide an empty PostgreSQL database with the app schema already created."""
+    _create_app_schema(uninitialized_database_url)
+    return uninitialized_database_url

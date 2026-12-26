@@ -25,7 +25,6 @@ def create_db_engine(
         resolved.url,
         pool_pre_ping=True,
         connect_args={"connect_timeout": resolved.connect_timeout},
-        echo=resolved.echo,
     )
 
 
