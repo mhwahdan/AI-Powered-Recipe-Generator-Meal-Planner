@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from app.api.auth import require_access_token
 from app.api.main import create_app as create_api_app
 from app.bff.main import create_app as create_bff_app
 
@@ -66,6 +67,8 @@ def test_unexpected_exception_returns_internal_error_without_details(
 ) -> None:
     """AC-SET-06, GEN-04: unexpected exceptions return 500 without leaking internals."""
     app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
 
     @app.get(f"{prefix}/__test-boom")
     def boom() -> dict[str, str]:
@@ -101,6 +104,8 @@ def test_validation_error_returns_field_errors(
 ) -> None:
     """GEN-04: request validation errors return 422 with dotted field names."""
     app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
 
     @app.post(f"{prefix}/__test-validate")
     def validate(payload: _ValidationPayload) -> dict[str, int]:
@@ -135,6 +140,8 @@ def test_validation_error_for_missing_body_and_invalid_json(
 ) -> None:
     """GEN-04: missing body and malformed JSON return 422 with the Error shape."""
     app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
 
     @app.post(f"{prefix}/__test-validate-body")
     def validate(payload: _ValidationPayload) -> dict[str, int]:
@@ -169,6 +176,8 @@ def test_app_error_returns_configured_error_response(
     from app.shared.errors import AppError
 
     app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
 
     @app.get(f"{prefix}/__test-app-error")
     def fail() -> dict[str, str]:
