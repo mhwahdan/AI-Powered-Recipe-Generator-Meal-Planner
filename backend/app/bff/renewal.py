@@ -12,32 +12,36 @@ from app.bff.auth import (
     parse_auth_session,
 )
 from app.bff.clients import AuthClient, ClientResponse, CoreApiClient, CoreApiError
-from app.bff.sessions import SessionData, SessionEntry, SessionStore, SessionStoreError
-from app.bff.settings import BffSettings
+from app.bff.dependencies import (
+    get_auth_client,
+    get_core_api_client,
+    get_session_store,
+    get_settings,
+)
+from app.bff.sessions import (
+    REFRESH_LOCK_POLL_INTERVAL_SECONDS,
+    SessionData,
+    SessionEntry,
+    SessionStore,
+    SessionStoreError,
+)
 from app.shared.errors import AppError
 
 logger = logging.getLogger(__name__)
 
 ACCESS_TOKEN_RENEWAL_MARGIN = timedelta(seconds=30)
-REFRESH_LOCK_POLL_INTERVAL_SECONDS = 0.025
 
 
 class SessionEndedError(AppError):
     """Raised when the user's session has been ended and can no longer be renewed."""
 
-    def __init__(self, *, clear_cookie: bool, cookie_secure: bool) -> None:
-        headers = (
-            {"Set-Cookie": build_clear_session_cookie_header(secure=cookie_secure)}
-            if clear_cookie
-            else None
-        )
+    def __init__(self, *, cookie_secure: bool) -> None:
         super().__init__(
             status_code=401,
             code="not_authenticated",
             message="Authentication required.",
-            headers=headers,
+            headers={"Set-Cookie": build_clear_session_cookie_header(secure=cookie_secure)},
         )
-        self.clear_cookie = clear_cookie
 
 
 def needs_proactive_renewal(session: SessionData, *, now: datetime | None = None) -> bool:
@@ -86,7 +90,7 @@ def renew_session(
             break
         latest = session_store.get_with_raw(session_token)
         if latest is None:
-            raise SessionEndedError(clear_cookie=True, cookie_secure=cookie_secure)
+            raise SessionEndedError(cookie_secure=cookie_secure)
         if _is_already_renewed(latest, stale_entry=stale_entry, force=force):
             return latest
         remaining = deadline - time.monotonic()
@@ -97,7 +101,7 @@ def renew_session(
     try:
         current = session_store.get_with_raw(session_token)
         if current is None:
-            raise SessionEndedError(clear_cookie=True, cookie_secure=cookie_secure)
+            raise SessionEndedError(cookie_secure=cookie_secure)
         if _is_already_renewed(current, stale_entry=stale_entry, force=force):
             return current
 
@@ -115,11 +119,11 @@ def renew_session(
         if 400 <= status < 500:
             deleted = session_store.delete_if_unchanged(session_token, current.raw)
             if deleted:
-                raise SessionEndedError(clear_cookie=True, cookie_secure=cookie_secure)
+                raise SessionEndedError(cookie_secure=cookie_secure)
             latest = session_store.get_with_raw(session_token)
             if latest is not None and latest.raw != current.raw:
                 return latest
-            raise SessionEndedError(clear_cookie=True, cookie_secure=cookie_secure)
+            raise SessionEndedError(cookie_secure=cookie_secure)
 
         refreshed = parse_auth_session(response, operation="refresh")
         swapped = session_store.compare_and_swap(session_token, current.raw, refreshed)
@@ -129,7 +133,7 @@ def renew_session(
         latest = session_store.get_with_raw(session_token)
         if latest is not None:
             return latest
-        raise SessionEndedError(clear_cookie=True, cookie_secure=cookie_secure)
+        raise SessionEndedError(cookie_secure=cookie_secure)
     finally:
         try:
             session_store.release_refresh_lock(session_token, owner)
@@ -217,46 +221,16 @@ class UserCoreApi:
     ) -> ClientResponse:
         return self.request("GET", path, params=params)
 
-    def post(
-        self,
-        path: str,
-        *,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> ClientResponse:
-        return self.request("POST", path, params=params, json=json)
-
-    def put(
-        self,
-        path: str,
-        *,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> ClientResponse:
-        return self.request("PUT", path, params=params, json=json)
-
-    def delete(
-        self,
-        path: str,
-        *,
-        params: Mapping[str, Any] | None = None,
-    ) -> ClientResponse:
-        return self.request("DELETE", path, params=params)
-
 
 def get_optional_user_core_api(request: Request) -> UserCoreApi | None:
     """Return a UserCoreApi for the request's session cookie, or None if not signed in."""
     session_token = request.cookies.get(SESSION_COOKIE_NAME)
     if not session_token:
         return None
-    session_store = request.app.state.session_store
-    auth_client = request.app.state.auth_client
-    core_api_client = request.app.state.core_api_client
-    settings = request.app.state.settings
-    assert isinstance(session_store, SessionStore)
-    assert isinstance(auth_client, AuthClient)
-    assert isinstance(core_api_client, CoreApiClient)
-    assert isinstance(settings, BffSettings)
+    session_store = get_session_store(request)
+    auth_client = get_auth_client(request)
+    core_api_client = get_core_api_client(request)
+    settings = get_settings(request)
 
     entry = session_store.get_with_raw(session_token)
     if entry is None:

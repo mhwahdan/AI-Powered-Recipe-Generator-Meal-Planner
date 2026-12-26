@@ -104,25 +104,6 @@ class _HttpClient:
     ) -> ClientResponse:
         raise NotImplementedError
 
-    def get(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-    ) -> ClientResponse:
-        return self.request("GET", path, access_token=access_token, params=params)
-
-    def post(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> ClientResponse:
-        return self.request("POST", path, access_token=access_token, params=params, json=json)
-
     def close(self) -> None:
         self._client.close()
 
@@ -226,7 +207,7 @@ class CoreApiClient(_HttpClient):
             ) from None
         return ClientResponse(status_code=response.status_code, data=data)
 
-    def put(
+    def post(
         self,
         path: str,
         *,
@@ -234,16 +215,16 @@ class CoreApiClient(_HttpClient):
         params: Mapping[str, Any] | None = None,
         json: Any = None,
     ) -> ClientResponse:
-        return self.request("PUT", path, access_token=access_token, params=params, json=json)
+        return self.request("POST", path, access_token=access_token, params=params, json=json)
 
-    def delete(
+    def get(
         self,
         path: str,
         *,
         access_token: str | None = None,
         params: Mapping[str, Any] | None = None,
     ) -> ClientResponse:
-        return self.request("DELETE", path, access_token=access_token, params=params)
+        return self.request("GET", path, access_token=access_token, params=params)
 
 
 class AuthClient(_HttpClient):
@@ -291,3 +272,13 @@ class AuthClient(_HttpClient):
             )
             data = None
         return ClientResponse(status_code=response.status_code, data=data)
+
+    def post(
+        self,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        json: Any = None,
+    ) -> ClientResponse:
+        return self.request("POST", path, access_token=access_token, params=params, json=json)

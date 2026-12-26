@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.bff.auth import (
@@ -14,6 +14,7 @@ from app.bff.auth import (
     set_session_cookie,
 )
 from app.bff.clients import AuthClient
+from app.bff.dependencies import get_auth_client, get_session_store, get_settings
 from app.bff.sessions import SessionStore
 from app.bff.settings import BffSettings
 from app.shared.errors import Error
@@ -65,24 +66,6 @@ class LoginRequest(BaseModel):
         return _check_password_bytes(value)
 
 
-def _get_auth_client(request: Request) -> AuthClient:
-    client = request.app.state.auth_client
-    assert isinstance(client, AuthClient)
-    return client
-
-
-def _get_session_store(request: Request) -> SessionStore:
-    store = request.app.state.session_store
-    assert isinstance(store, SessionStore)
-    return store
-
-
-def _get_settings(request: Request) -> BffSettings:
-    settings = request.app.state.settings
-    assert isinstance(settings, BffSettings)
-    return settings
-
-
 @router.post(
     "/bff/auth/register",
     operation_id="bffRegister",
@@ -98,9 +81,9 @@ def _get_settings(request: Request) -> BffSettings:
 def bff_register(
     payload: RegisterRequest,
     response: Response,
-    auth_client: Annotated[AuthClient, Depends(_get_auth_client)],
-    session_store: Annotated[SessionStore, Depends(_get_session_store)],
-    settings: Annotated[BffSettings, Depends(_get_settings)],
+    auth_client: Annotated[AuthClient, Depends(get_auth_client)],
+    session_store: Annotated[SessionStore, Depends(get_session_store)],
+    settings: Annotated[BffSettings, Depends(get_settings)],
 ) -> User:
     user, token = register_user(
         auth_client,
@@ -127,9 +110,9 @@ def bff_register(
 def bff_login(
     payload: LoginRequest,
     response: Response,
-    auth_client: Annotated[AuthClient, Depends(_get_auth_client)],
-    session_store: Annotated[SessionStore, Depends(_get_session_store)],
-    settings: Annotated[BffSettings, Depends(_get_settings)],
+    auth_client: Annotated[AuthClient, Depends(get_auth_client)],
+    session_store: Annotated[SessionStore, Depends(get_session_store)],
+    settings: Annotated[BffSettings, Depends(get_settings)],
 ) -> User:
     user, token = login_user(
         auth_client,

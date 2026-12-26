@@ -162,7 +162,7 @@ def test_clients_default_timeouts_and_trust_env_off(monkeypatch: pytest.MonkeyPa
         assert auth_client.trust_env is False
 
         assert api_client.get("/api/ping").status_code == 200
-        assert auth_client.get("/health").status_code == 200
+        assert auth_client.request("GET", "/health").status_code == 200
 
 
 def test_bff_app_creates_single_clients_and_closes_them_on_shutdown() -> None:
@@ -199,7 +199,7 @@ def test_core_api_client_success_200_and_204() -> None:
         assert ok.data == {"sample_mode": True}
 
         server.set_response(status=204, body=b"")
-        empty = client.delete("/api/items/1")
+        empty = client.request("DELETE", "/api/items/1")
         assert empty.status_code == 204
         assert empty.data is None
 
@@ -333,7 +333,7 @@ def test_unreachable_or_stalling_auth_returns_503_quickly() -> None:
 
     @app_unreachable.get("/bff/__test-auth-down")
     def auth_down(request: Request) -> JSONResponse:
-        result = request.app.state.auth_client.get("/health")
+        result = request.app.state.auth_client.request("GET", "/health")
         return JSONResponse(status_code=result.status_code, content=result.data)
 
     with TestClient(app_unreachable) as client:
@@ -350,7 +350,7 @@ def test_unreachable_or_stalling_auth_returns_503_quickly() -> None:
 
         @app_stall.get("/bff/__test-auth-stall")
         def auth_stall(request: Request) -> JSONResponse:
-            result = request.app.state.auth_client.get("/health")
+            result = request.app.state.auth_client.request("GET", "/health")
             return JSONResponse(status_code=result.status_code, content=result.data)
 
         with TestClient(app_stall) as client:
@@ -411,7 +411,7 @@ def test_core_api_client_error_is_app_error_and_redacts_secrets(
         )
         with caplog.at_level("DEBUG"), CoreApiClient(server.url) as client:
             with pytest.raises(CoreApiError) as exc_info:
-                client.post("/api/test", access_token=token, json={"password": password})
+                client.request("POST", "/api/test", access_token=token, json={"password": password})
             assert isinstance(exc_info.value, AppError)
             assert exc_info.value.status_code == 401
             assert exc_info.value.code == "not_authenticated"
@@ -425,5 +425,5 @@ def test_core_api_client_error_is_app_error_and_redacts_secrets(
 def test_auth_client_reaches_real_supabase_auth_health(test_auth_url: str) -> None:
     """SET-07: AuthClient reaches the real Supabase Auth container health endpoint."""
     with AuthClient(test_auth_url) as client:
-        response = client.get("/health")
+        response = client.request("GET", "/health")
     assert response.status_code == 200
