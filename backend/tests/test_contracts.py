@@ -32,8 +32,6 @@ DEFAULT_EXCLUDED_DOC_PATHS = frozenset(
 NOT_BUILT_YET: list[str] = [
     # BFF (docs/api/bff.openapi.yaml)
     "getBootstrap",
-    "bffRegister",
-    "bffLogin",
     "bffLoginDemo",
     "bffLogout",
 ]
