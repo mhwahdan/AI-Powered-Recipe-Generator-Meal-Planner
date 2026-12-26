@@ -1,0 +1,244 @@
+import logging
+
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import Column, Engine, Integer, MetaData, Table, text
+from sqlalchemy.engine import URL
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.orm import Session
+
+from app.db.base import APP_SCHEMA, NAMING_CONVENTION, Base
+from app.db.migrations import build_alembic_config, downgrade_database, upgrade_database
+from app.db.session import create_db_engine, create_session_factory, session_scope
+from app.db.settings import get_database_settings
+from tests.conftest import _truncate_app_tables, resolve_test_database_url
+
+
+def test_base_metadata_uses_app_schema() -> None:
+    """GEN-09: SQLAlchemy models target the app schema with explicit naming conventions."""
+    assert Base.metadata.schema == APP_SCHEMA
+    assert APP_SCHEMA == "app"
+    assert set(NAMING_CONVENTION.keys()) == {"pk", "fk", "uq", "ix", "ck"}
+
+
+def test_database_settings_from_env_and_password_masking() -> None:
+    """GEN-08, GEN-09: database settings normalize driver and never leak passwords."""
+    url_settings = get_database_settings(
+        {"DATABASE_URL": "postgresql://app:s3cr3t@db.internal:5432/meal_planner"}
+    )
+    assert url_settings.url.drivername == "postgresql+psycopg"
+    assert url_settings.url.host == "db.internal"
+    assert url_settings.url.port == 5432
+    assert url_settings.url.database == "meal_planner"
+    assert "s3cr3t" not in repr(url_settings)
+    assert "s3cr3t" not in str(url_settings)
+    assert "s3cr3t" not in url_settings.redacted_url
+
+    special_password = "p@ss:w/rd#1%2"
+    fallback_settings = get_database_settings(
+        {
+            "DB_HOST": "localhost",
+            "DB_PORT": "55432",
+            "DB_NAME": "meal_planner_test",
+            "DB_USER": "app",
+            "APP_DB_PASSWORD": special_password,
+            "DB_CONNECT_TIMEOUT": "3",
+            "DB_ECHO": "true",
+        }
+    )
+    assert fallback_settings.url.drivername == "postgresql+psycopg"
+    assert fallback_settings.url.password == special_password
+    assert fallback_settings.url.port == 55432
+    assert fallback_settings.connect_timeout == 3
+    assert not hasattr(fallback_settings, "echo")
+    assert special_password not in repr(fallback_settings)
+    assert special_password not in str(fallback_settings)
+    assert special_password not in fallback_settings.redacted_url
+
+    engine = create_db_engine(fallback_settings)
+    try:
+        assert not engine.echo
+    finally:
+        engine.dispose()
+
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        get_database_settings({"DATABASE_URL": "sqlite:///local.db"})
+
+
+def test_engine_and_session_scope_connect_to_postgres(
+    db_engine: Engine, db_session: Session
+) -> None:
+    """GEN-09: SQLAlchemy engine connects to PostgreSQL and session_scope rolls back on error."""
+    assert db_session.execute(text("SELECT 1")).scalar_one() == 1
+
+    factory = create_session_factory(db_engine)
+    with pytest.raises(RuntimeError, match="boom"), session_scope(factory) as session:
+        session.execute(text("SELECT 1"))
+        raise RuntimeError("boom")
+
+    with session_scope(factory) as session:
+        assert session.execute(text("SELECT 1")).scalar_one() == 1
+
+
+def _get_app_tables(engine: Engine) -> list[str]:
+    with engine.connect() as connection:
+        return list(
+            connection.execute(
+                text(
+                    """
+                    SELECT tablename
+                    FROM pg_tables
+                    WHERE schemaname = :schema
+                    ORDER BY tablename
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            )
+            .scalars()
+            .all()
+        )
+
+
+def _get_current_revision(engine: Engine) -> str | None:
+    with engine.connect() as connection:
+        context = MigrationContext.configure(
+            connection,
+            opts={"version_table_schema": APP_SCHEMA},
+        )
+        return context.get_current_revision()
+
+
+def _has_app_schema(engine: Engine) -> bool:
+    with engine.connect() as connection:
+        found = connection.execute(
+            text("SELECT 1 FROM information_schema.schemata WHERE schema_name = :schema"),
+            {"schema": APP_SCHEMA},
+        ).scalar_one_or_none()
+    return found is not None
+
+
+def test_migrations_fail_when_app_schema_is_missing(uninitialized_database_url: URL) -> None:
+    """GEN-09, SET-02: migrations fail without creating schema app when setup has not run."""
+    engine = create_db_engine(database_url=uninitialized_database_url)
+    try:
+        assert _has_app_schema(engine) is False
+
+        with pytest.raises(ProgrammingError):
+            upgrade_database(uninitialized_database_url)
+
+        assert _has_app_schema(engine) is False
+    finally:
+        engine.dispose()
+
+
+def test_migrations_run_on_empty_database_and_can_be_undone(empty_database_url: URL) -> None:
+    """GEN-09: migrations apply cleanly to an empty database, are idempotent, and downgrade."""
+    engine = create_db_engine(database_url=empty_database_url)
+    try:
+        assert _has_app_schema(engine) is True
+        assert _get_app_tables(engine) == []
+        assert _get_current_revision(engine) is None
+
+        config = build_alembic_config(empty_database_url)
+        expected_head = ScriptDirectory.from_config(config).get_current_head()
+        assert expected_head is not None
+
+        upgrade_database(empty_database_url)
+        assert _get_current_revision(engine) == expected_head
+        assert _get_app_tables(engine) == ["alembic_version"]
+
+        # Running upgrade a second time must be a safe no-op.
+        upgrade_database(empty_database_url)
+        assert _get_current_revision(engine) == expected_head
+
+        downgrade_database(empty_database_url, "base")
+        assert _get_current_revision(engine) is None
+
+        # Re-applying after downgrade returns to head.
+        upgrade_database(empty_database_url)
+        assert _get_current_revision(engine) == expected_head
+    finally:
+        engine.dispose()
+
+
+def test_migrations_do_not_disable_existing_loggers(empty_database_url: URL) -> None:
+    """GEN-09: running Alembic migrations keeps pre-existing app loggers enabled."""
+    probe_logger = logging.getLogger("app.test_migration_logger_probe")
+    probe_logger.disabled = False
+    probe_logger.setLevel(logging.INFO)
+
+    upgrade_database(empty_database_url)
+
+    assert probe_logger.disabled is False
+    assert probe_logger.isEnabledFor(logging.INFO) is True
+
+
+def _include_name(
+    name: str | None,
+    type_: str,
+    _parent_names: object,
+) -> bool:
+    if type_ == "schema":
+        return name == APP_SCHEMA
+    return True
+
+
+def test_migrations_match_models_and_detect_drift(empty_database_url: URL) -> None:
+    """GEN-09: migrations match Base.metadata, detect model drift, and ignore other schemas."""
+    upgrade_database(empty_database_url)
+    config = build_alembic_config(empty_database_url)
+
+    command.check(config)
+
+    engine = create_db_engine(database_url=empty_database_url)
+    try:
+        with engine.connect() as connection:
+            context = MigrationContext.configure(
+                connection,
+                opts={
+                    "target_metadata": Base.metadata,
+                    "version_table_schema": APP_SCHEMA,
+                    "include_schemas": True,
+                    "include_name": _include_name,
+                    "compare_type": True,
+                    "compare_server_default": True,
+                },
+            )
+            assert compare_metadata(context, Base.metadata) == []
+
+            drift_metadata = MetaData(schema=APP_SCHEMA)
+            Table("drift_probe", drift_metadata, Column("id", Integer, primary_key=True))
+            diffs = compare_metadata(context, drift_metadata)
+            assert any(isinstance(diff, tuple) and diff[0] == "add_table" for diff in diffs)
+
+        # Tables outside schema `app` (e.g. `public` or future `auth`) must be ignored.
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE public.external_table (id integer primary key)"))
+
+        command.check(config)
+    finally:
+        engine.dispose()
+
+
+def test_each_test_starts_clean_and_rejects_non_test_db(db_engine: Engine) -> None:
+    """GEN-09: test harness rejects non-test databases and truncates leftover app rows."""
+    with pytest.raises(ValueError, match="_test"):
+        resolve_test_database_url("postgresql://postgres:postgres@127.0.0.1:55432/meal_planner")
+
+    with db_engine.begin() as connection:
+        connection.execute(text(f'CREATE TABLE "{APP_SCHEMA}".cleanup_probe (id integer)'))
+        connection.execute(text(f'INSERT INTO "{APP_SCHEMA}".cleanup_probe (id) VALUES (1), (2)'))
+
+    try:
+        _truncate_app_tables(db_engine)
+        with db_engine.connect() as connection:
+            count = connection.execute(
+                text(f'SELECT COUNT(*) FROM "{APP_SCHEMA}".cleanup_probe')
+            ).scalar_one()
+        assert count == 0
+    finally:
+        with db_engine.begin() as connection:
+            connection.execute(text(f'DROP TABLE IF EXISTS "{APP_SCHEMA}".cleanup_probe'))

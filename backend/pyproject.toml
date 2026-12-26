@@ -3,7 +3,10 @@ name = "recipe-planner-backend"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.168.5",
+    "psycopg[binary]>=3.3.11",
+    "sqlalchemy>=2.1.10",
 ]
 
 [tool.uv]
