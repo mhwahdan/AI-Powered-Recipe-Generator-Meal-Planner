@@ -10,6 +10,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-meal_planner}
     volumes:
       - db_data:/var/lib/postgresql/data
+    networks:
+      - data
     healthcheck:
       # Check over TCP: on first start, the image runs a temporary server that only uses the Unix socket.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -39,6 +41,8 @@ services:
       AUTH_KEY_FILE: /auth-key/signing.env
     volumes:
       - auth_key:/auth-key
+    networks:
+      - data
 
   auth:
     image: supabase/gotrue:v2.200.0
@@ -67,12 +71,123 @@ services:
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
     volumes:
       - auth_key:/auth-key:ro
+    networks:
+      - web
+      - data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/health"]
       interval: 2s
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:7.4.12-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - web
+    healthcheck:
+      # Require exact PONG so LOADING responses during AOF replay stay unhealthy.
+      test: ["CMD-SHELL", "[ \"$$(redis-cli -h 127.0.0.1 ping)\" = PONG ]"]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: ./backend
+    command:
+      [
+        "uvicorn",
+        "app.api.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--timeout-graceful-shutdown",
+        "5",
+      ]
+    depends_on:
+      db:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+    environment:
+      # Pass parts separately instead of DATABASE_URL so special characters in APP_DB_PASSWORD work.
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-meal_planner}
+      DB_USER: app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-dev-app-db-password}
+      # Empty by default, which enables sample mode (GEN-06).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    networks:
+      - web
+      - data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  bff:
+    build:
+      context: ./backend
+    command:
+      [
+        "uvicorn",
+        "app.bff.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--timeout-graceful-shutdown",
+        "5",
+      ]
+    depends_on:
+      auth:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      API_URL: http://api:8000
+      AUTH_URL: http://auth:9999
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DEMO_ACCOUNT_ENABLED: ${DEMO_ACCOUNT_ENABLED:-true}
+      # Local development default for the first demo sign-in.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-local-dev-demo-password}
+    networks:
+      - web
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/bff/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+networks:
+  web:
+  data:
+
 volumes:
   db_data:
   auth_key:
+  redis_data:
