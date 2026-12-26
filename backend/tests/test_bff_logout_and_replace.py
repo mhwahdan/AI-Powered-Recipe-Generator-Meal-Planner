@@ -29,6 +29,7 @@ from app.bff.sessions import (
     session_lock_key,
 )
 from app.bff.settings import BffSettings
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
 from tests.helpers import get_closed_local_port
 
 
@@ -347,7 +348,10 @@ def _assert_error(response: Any, *, status: int, code: str) -> dict[str, Any]:
     assert isinstance(body, dict)
     assert set(body.keys()) == {"code", "message", "fields"}
     assert body["code"] == code
-    assert isinstance(body["message"], str) and body["message"].strip() != ""
+    if code == "service_unavailable":
+        assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
+    else:
+        assert isinstance(body["message"], str) and body["message"].strip() != ""
     assert body["fields"] == []
     return body
 

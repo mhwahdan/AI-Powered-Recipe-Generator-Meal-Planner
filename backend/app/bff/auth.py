@@ -17,7 +17,7 @@ from app.bff.sessions import (
     SessionStoreError,
 )
 from app.bff.settings import BffSettings
-from app.shared.errors import AppError, FieldError
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, FieldError
 from app.shared.schemas import User
 
 logger = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ def translate_auth_error(response: ClientResponse, *, operation: AuthOperation) 
         return AppError(
             status_code=503,
             code="service_unavailable",
-            message="Authentication service is unavailable.",
+            message=SERVICE_UNAVAILABLE_MESSAGE,
         )
 
     error_code = _extract_error_code(response.data)
@@ -336,7 +336,7 @@ def _translate_demo_auth_error(response: ClientResponse, *, operation: AuthOpera
         return AppError(
             status_code=503,
             code="service_unavailable",
-            message="Authentication service is unavailable.",
+            message=SERVICE_UNAVAILABLE_MESSAGE,
         )
     error_code = _extract_error_code(response.data) or "<missing>"
     logger.error(

@@ -10,7 +10,7 @@ from app.bff.dependencies import get_core_api_client, get_session_store, get_set
 from app.bff.renewal import SessionEndedError, UserCoreApi, get_optional_user_core_api
 from app.bff.sessions import SessionStore
 from app.bff.settings import BffSettings
-from app.shared.errors import AppError, Error
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, Error
 from app.shared.schemas import Health, User
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def get_bootstrap(
         raise AppError(
             status_code=503,
             code="service_unavailable",
-            message="Core API is unavailable.",
+            message=SERVICE_UNAVAILABLE_MESSAGE,
         )
 
     user: User | None
@@ -85,7 +85,7 @@ def get_bootstrap(
                 raise AppError(
                     status_code=503,
                     code="service_unavailable",
-                    message="Core API is unavailable.",
+                    message=SERVICE_UNAVAILABLE_MESSAGE,
                 ) from None
 
     return Bootstrap(

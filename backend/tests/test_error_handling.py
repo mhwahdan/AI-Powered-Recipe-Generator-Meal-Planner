@@ -263,6 +263,38 @@ def test_app_error_returns_configured_error_response(
 
 
 @pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
+def test_http_503_uses_friendly_service_unavailable_message(
+    name: str,
+    prefix: str,
+    factory: Callable[[], FastAPI],
+) -> None:
+    """GEN-04: Starlette HTTP 503 uses the shared friendly service_unavailable message."""
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
+
+    app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
+
+    @app.get(f"{prefix}/__test-http-503")
+    def unavailable() -> dict[str, str]:
+        raise StarletteHTTPException(status_code=503)
+
+    client = TestClient(app)
+
+    response = client.get(f"{prefix}/__test-http-503")
+
+    assert response.status_code == 503, name
+    body = response.json()
+    _assert_error_shape(body, code="service_unavailable")
+    assert body["message"] == SERVICE_UNAVAILABLE_MESSAGE
+    assert body["fields"] == []
+
+
+@pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
 def test_docs_and_openapi_paths(
     name: str,
     prefix: str,

@@ -26,7 +26,7 @@ from app.bff.sessions import (
     SessionStore,
     SessionStoreError,
 )
-from app.shared.errors import AppError
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ def _auth_unavailable() -> AppError:
     return AppError(
         status_code=503,
         code="service_unavailable",
-        message="Authentication service is unavailable.",
+        message=SERVICE_UNAVAILABLE_MESSAGE,
     )
 
 
@@ -96,6 +96,7 @@ def renew_session(
             return latest
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            logger.warning("Auth refresh lock wait timed out")
             raise _auth_unavailable()
         time.sleep(min(REFRESH_LOCK_POLL_INTERVAL_SECONDS, remaining))
 

@@ -1,21 +1,24 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { register } from "../api/auth";
-import { setBootstrapUser } from "../api/bootstrap";
+import { completeSignInCache } from "../api/bootstrap";
 import { AuthCard } from "../components/AuthCard";
 import { Button } from "../components/Button";
 import { FormField } from "../components/FormField";
 import { FormMessage } from "../components/FormMessage";
 import { useFormErrors } from "../hooks/useFormErrors";
+import { buildAuthPath, getNextFromSearch } from "../routing/safeNext";
 import styles from "./AuthForm.module.css";
 
 const REGISTER_FIELDS = ["email", "password"] as const;
 
 export function RegisterPage() {
+  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const next = getNextFromSearch(location.search);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -29,8 +32,8 @@ export function RegisterPage() {
   const registerMutation = useMutation({
     mutationFn: register,
     onSuccess(user) {
-      setBootstrapUser(queryClient, user);
-      void navigate("/");
+      completeSignInCache(queryClient, user);
+      void navigate(next, { replace: true });
     },
     onError(error) {
       handleError(error);
@@ -52,7 +55,7 @@ export function RegisterPage() {
       title="Create an account"
       footer={
         <>
-          Already have an account? <Link to="/login">Sign in</Link>
+          Already have an account? <Link to={buildAuthPath("/login", next)}>Sign in</Link>
         </>
       }
     >

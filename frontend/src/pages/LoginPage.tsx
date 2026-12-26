@@ -1,22 +1,25 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { login, loginDemo } from "../api/auth";
-import { setBootstrapUser, useBootstrapQuery } from "../api/bootstrap";
+import { completeSignInCache, useBootstrapQuery } from "../api/bootstrap";
 import { AuthCard } from "../components/AuthCard";
 import { Button } from "../components/Button";
 import { FormField } from "../components/FormField";
 import { FormMessage } from "../components/FormMessage";
 import { useFormErrors } from "../hooks/useFormErrors";
+import { buildAuthPath, getNextFromSearch } from "../routing/safeNext";
 import styles from "./AuthForm.module.css";
 
 const LOGIN_FIELDS = ["email", "password"] as const;
 
 export function LoginPage() {
+  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: bootstrap } = useBootstrapQuery();
+  const next = getNextFromSearch(location.search);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,8 +33,8 @@ export function LoginPage() {
   const loginMutation = useMutation({
     mutationFn: login,
     onSuccess(user) {
-      setBootstrapUser(queryClient, user);
-      void navigate("/");
+      completeSignInCache(queryClient, user);
+      void navigate(next, { replace: true });
     },
     onError(error) {
       handleError(error);
@@ -41,8 +44,8 @@ export function LoginPage() {
   const demoLoginMutation = useMutation({
     mutationFn: loginDemo,
     onSuccess(user) {
-      setBootstrapUser(queryClient, user);
-      void navigate("/");
+      completeSignInCache(queryClient, user);
+      void navigate(next, { replace: true });
     },
     onError(error) {
       handleError(error, []);
@@ -71,7 +74,8 @@ export function LoginPage() {
       title="Sign in"
       footer={
         <>
-          Don&apos;t have an account? <Link to="/register">Create an account</Link>
+          Don&apos;t have an account?{" "}
+          <Link to={buildAuthPath("/register", next)}>Create an account</Link>
         </>
       }
     >

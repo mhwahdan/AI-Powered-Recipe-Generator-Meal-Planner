@@ -7,7 +7,7 @@ from app.api.auth import get_current_user
 from app.api.schemas import PublicConfig
 from app.api.settings import ApiSettings
 from app.db.health import DatabaseHealthCheckError, DatabaseHealthProbe
-from app.shared.errors import AppError, Error
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, Error
 from app.shared.schemas import Health, User
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ def get_health(
         raise AppError(
             status_code=503,
             code="service_unavailable",
-            message="Database is unavailable.",
+            message=SERVICE_UNAVAILABLE_MESSAGE,
         ) from None
     return Health(status="ok")
 

@@ -13,7 +13,7 @@ from fastapi import Depends, Request
 from jwt.algorithms import ECAlgorithm
 from jwt.exceptions import PyJWTError
 
-from app.shared.errors import AppError
+from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError
 from app.shared.schemas import User
 
 logger = logging.getLogger(__name__)
@@ -195,10 +195,11 @@ class AccessTokenVerifier:
         try:
             public_key = self._key_store.get_key(kid)
         except JwksUnavailableError:
+            logger.warning("Authentication service JWKS keys unavailable")
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message="Authentication service is unavailable.",
+                message=SERVICE_UNAVAILABLE_MESSAGE,
             ) from None
 
         if public_key is None:
