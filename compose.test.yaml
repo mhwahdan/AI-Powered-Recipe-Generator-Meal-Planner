@@ -1,10 +1,14 @@
+name: meal-planner-test
+
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: meal_planner_test
+    tmpfs:
+      - /var/lib/postgresql/data
     ports:
       - "127.0.0.1:${TEST_DB_PORT:-55432}:5432"
     healthcheck:
@@ -14,8 +18,10 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
     ports:
       - "127.0.0.1:${TEST_REDIS_PORT:-56379}:6379"
     healthcheck:
