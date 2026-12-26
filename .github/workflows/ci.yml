@@ -91,6 +91,38 @@ jobs:
         working-directory: .
         run: docker compose -f compose.test.yaml down -v
 
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Check types
+        run: npm run typecheck
+
+      - name: Build app
+        run: npm run build
+
   contracts:
     name: contracts
     runs-on: ubuntu-latest
@@ -108,9 +140,26 @@ jobs:
       - name: Validate OpenAPI contracts
         run: uvx openapi-spec-validator==0.9.0 --schema 3.1 docs/api/openapi.yaml docs/api/bff.openapi.yaml
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Check generated API types are up to date
+        working-directory: frontend
+        run: |
+          npm run generate:api-types
+          git diff --exit-code -- src/api/schema.ts
+
   ci-passed:
     name: ci-passed
-    needs: [secrets, backend, contracts]
+    needs: [secrets, backend, frontend, contracts]
     if: always()
     runs-on: ubuntu-latest
     steps:
