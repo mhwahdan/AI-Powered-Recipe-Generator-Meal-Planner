@@ -23,15 +23,15 @@ from fastapi.testclient import TestClient
 from jwt.algorithms import ECAlgorithm, RSAAlgorithm
 from sqlalchemy.engine import URL
 
-from app.api.auth import PUBLIC_API_ENDPOINTS
-from app.api.main import create_app
-from app.api.settings import (
-    DEFAULT_JWKS_CACHE_TTL_SECONDS,
-    DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS,
-    DEFAULT_JWT_AUDIENCE,
-    DEFAULT_JWT_ISSUER,
-    ApiSettings,
+from app.api.auth import (
+    JWKS_CACHE_TTL_SECONDS,
+    JWKS_MIN_REFRESH_INTERVAL_SECONDS,
+    JWT_AUDIENCE,
+    JWT_ISSUER,
+    PUBLIC_API_ENDPOINTS,
 )
+from app.api.main import create_app
+from app.api.settings import ApiSettings
 from app.db.settings import DatabaseSettings
 
 
@@ -102,8 +102,8 @@ def _valid_claims(
     *,
     sub: Any = None,
     email: Any = "alice@example.com",
-    iss: Any = DEFAULT_JWT_ISSUER,
-    aud: Any = DEFAULT_JWT_AUDIENCE,
+    iss: Any = JWT_ISSUER,
+    aud: Any = JWT_AUDIENCE,
     exp: Any = None,
     nbf: Any = None,
 ) -> dict[str, Any]:
@@ -461,7 +461,7 @@ def test_known_keys_stay_in_use_when_auth_stops_answering_and_recover() -> None:
             assert jwks.request_count == 1
 
             # Before TTL expires, cached key is reused with no fetch.
-            clock.advance(DEFAULT_JWKS_CACHE_TTL_SECONDS - 1)
+            clock.advance(JWKS_CACHE_TTL_SECONDS - 1)
             assert (
                 client.get("/api/me", headers={"Authorization": f"Bearer {token}"}).status_code
                 == 200
@@ -477,7 +477,7 @@ def test_known_keys_stay_in_use_when_auth_stops_answering_and_recover() -> None:
             assert jwks.request_count == 2
 
             # Within 10s cooldown, no extra fetch occurs.
-            clock.advance(DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS - 1)
+            clock.advance(JWKS_MIN_REFRESH_INTERVAL_SECONDS - 1)
             assert (
                 client.get("/api/me", headers={"Authorization": f"Bearer {token}"}).status_code
                 == 200
@@ -492,6 +492,50 @@ def test_known_keys_stay_in_use_when_auth_stops_answering_and_recover() -> None:
                 == 200
             )
             assert jwks.request_count == 3
+
+
+@pytest.mark.parametrize("mode", ["empty", "invalid_json"])
+def test_known_keys_survive_empty_or_invalid_jwks_refresh(mode: str) -> None:
+    """AC-API-03, API-02: bad refresh keeps cached keys and unknown kid returns 401."""
+    clock = _FakeClock()
+    key = _SigningKey.generate("key-1")
+    unknown_key = _SigningKey.generate("key-unknown")
+    user_id = str(uuid.uuid4())
+    valid_token = key.sign(_valid_claims(sub=user_id, email="keep@example.com"))
+    unknown_token = unknown_key.sign(_valid_claims())
+
+    with _fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url), clock=clock)
+        with TestClient(app) as client:
+            # Cold fetch caches key-1.
+            resp = client.get("/api/me", headers={"Authorization": f"Bearer {valid_token}"})
+            assert resp.status_code == 200
+            assert jwks.request_count == 1
+
+            # 10-minute refresh returns empty key list or invalid JSON; known key stays in use.
+            jwks.set_mode(mode)
+            clock.advance(JWKS_CACHE_TTL_SECONDS + 1)
+            resp = client.get("/api/me", headers={"Authorization": f"Bearer {valid_token}"})
+            assert resp.status_code == 200
+            assert resp.json() == {"id": user_id, "email": "keep@example.com"}
+            assert jwks.request_count == 2
+
+            # Unknown kid gives 401 (not 503), within cooldown and after another failed fetch.
+            _assert_not_authenticated(
+                client.get("/api/me", headers={"Authorization": f"Bearer {unknown_token}"})
+            )
+            assert jwks.request_count == 2
+
+            clock.advance(JWKS_MIN_REFRESH_INTERVAL_SECONDS + 1)
+            _assert_not_authenticated(
+                client.get("/api/me", headers={"Authorization": f"Bearer {unknown_token}"})
+            )
+            assert jwks.request_count == 3
+
+            # Known key still works after the failed unknown-kid refresh.
+            resp = client.get("/api/me", headers={"Authorization": f"Bearer {valid_token}"})
+            assert resp.status_code == 200
+            assert resp.json() == {"id": user_id, "email": "keep@example.com"}
 
 
 @pytest.mark.parametrize("mode", ["error_500", "invalid_json", "empty", "stall"])
@@ -568,7 +612,7 @@ def test_unknown_kid_refreshes_at_most_once_per_10_seconds_and_picks_up_rotation
             assert jwks.request_count == 1
 
             # Advance past cooldown so the first unknown kid is allowed to trigger a fetch.
-            clock.advance(DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS + 1)
+            clock.advance(JWKS_MIN_REFRESH_INTERVAL_SECONDS + 1)
             jwks.reset_count()
 
             # Fire concurrent requests with unknown kids.
@@ -588,7 +632,7 @@ def test_unknown_kid_refreshes_at_most_once_per_10_seconds_and_picks_up_rotation
             assert jwks.request_count == 1
 
             # Sequential unknown kid within 10s does not refetch.
-            clock.advance(DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS - 1)
+            clock.advance(JWKS_MIN_REFRESH_INTERVAL_SECONDS - 1)
             _assert_not_authenticated(
                 client.get("/api/me", headers={"Authorization": f"Bearer {token2}"})
             )

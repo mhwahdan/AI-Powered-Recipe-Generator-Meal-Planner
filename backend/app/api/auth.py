@@ -1,7 +1,7 @@
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -17,6 +17,11 @@ from app.shared.errors import AppError
 from app.shared.schemas import User
 
 logger = logging.getLogger(__name__)
+
+JWT_ISSUER = "meal-planner-auth"
+JWT_AUDIENCE = "authenticated"
+JWKS_CACHE_TTL_SECONDS = 600.0
+JWKS_MIN_REFRESH_INTERVAL_SECONDS = 10.0
 
 PUBLIC_API_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -81,41 +86,32 @@ def _parse_es256_public_keys(payload: object) -> dict[str, EllipticCurvePublicKe
 
 
 class JwksKeyStore:
-    """Thread-safe in-memory cache of ES256 public keys fetched from Supabase Auth JWKS."""
+    """Caches ES256 public keys in memory from Supabase Auth's JWKS endpoint.
+
+    Keys are refreshed after 10 minutes or when a token names an unknown kid,
+    with at most one fetch attempt every 10 seconds (including failed attempts).
+    If a fetch fails or returns no usable ES256 keys, known keys stay in use.
+    JwksUnavailableError (HTTP 503) is raised only when no keys are known at all.
+    """
 
     def __init__(
         self,
         jwks_url: str,
         *,
         timeout_seconds: float,
-        cache_ttl_seconds: float,
-        min_refresh_interval_seconds: float,
         clock: Callable[[], float] | None = None,
     ) -> None:
         self._jwks_url = jwks_url
-        self._cache_ttl_seconds = cache_ttl_seconds
-        self._min_refresh_interval_seconds = min_refresh_interval_seconds
         self._clock = time.monotonic if clock is None else clock
         self._client = httpx2.Client(
             timeout=httpx2.Timeout(timeout_seconds),
             follow_redirects=False,
             trust_env=False,
         )
-        self._condition = threading.Condition(threading.Lock())
+        self._lock = threading.Lock()
         self._keys: dict[str, EllipticCurvePublicKey] = {}
         self._last_success_at: float | None = None
         self._last_attempt_at: float | None = None
-        self._refreshing = False
-
-    def _can_attempt_refresh(self, now: float) -> bool:
-        if self._last_attempt_at is None:
-            return True
-        return (now - self._last_attempt_at) >= self._min_refresh_interval_seconds
-
-    def _is_cache_expired(self, now: float) -> bool:
-        if self._last_success_at is None:
-            return True
-        return (now - self._last_success_at) >= self._cache_ttl_seconds
 
     def _fetch_keys(self) -> dict[str, EllipticCurvePublicKey]:
         response = self._client.get(self._jwks_url)
@@ -126,54 +122,52 @@ class JwksKeyStore:
             raise ValueError("JWKS response contained no usable ES256 public keys.")
         return keys
 
-    def get_key(self, kid: str) -> EllipticCurvePublicKey | None:
-        with self._condition:
-            while True:
-                now = self._clock()
-                known_key = self._keys.get(kid)
-                has_keys = bool(self._keys)
-                needs_refresh = (not has_keys) or self._is_cache_expired(now) or (known_key is None)
-
-                if not needs_refresh:
-                    return known_key
-
-                if self._refreshing:
-                    if known_key is not None:
-                        return known_key
-                    self._condition.wait()
-                    continue
-
-                if not self._can_attempt_refresh(now):
-                    if not has_keys:
-                        raise JwksUnavailableError("No cached JWKS keys available.")
-                    return known_key
-
-                self._refreshing = True
-                break
-
-        fetched_keys: dict[str, EllipticCurvePublicKey] | None = None
-        failure_name: str | None = None
+    def _refresh(self) -> None:
         try:
             fetched_keys = self._fetch_keys()
         except Exception as exc:
-            failure_name = type(exc).__name__
-        finally:
-            finished_at = self._clock()
-            with self._condition:
-                self._last_attempt_at = finished_at
-                if fetched_keys is not None:
-                    self._keys = fetched_keys
-                    self._last_success_at = finished_at
-                has_keys = bool(self._keys)
-                resolved_key = self._keys.get(kid)
-                self._refreshing = False
-                self._condition.notify_all()
+            logger.warning("JWKS refresh failed (%s)", type(exc).__name__)
+            self._last_attempt_at = self._clock()
+            return
+        now = self._clock()
+        self._keys = fetched_keys
+        self._last_success_at = now
+        self._last_attempt_at = now
 
-        if failure_name is not None:
-            logger.warning("JWKS refresh failed (%s)", failure_name)
-        if not has_keys:
-            raise JwksUnavailableError("No cached JWKS keys available.")
-        return resolved_key
+    def get_key(self, kid: str) -> EllipticCurvePublicKey | None:
+        now = self._clock()
+        keys = self._keys
+        last_success = self._last_success_at
+        known_key = keys.get(kid)
+        if (
+            known_key is not None
+            and last_success is not None
+            and (now - last_success) < JWKS_CACHE_TTL_SECONDS
+        ):
+            return known_key
+
+        if not self._lock.acquire(blocking=known_key is None):
+            return known_key
+
+        try:
+            now = self._clock()
+            known_key = self._keys.get(kid)
+            cache_expired = (
+                self._last_success_at is None
+                or (now - self._last_success_at) >= JWKS_CACHE_TTL_SECONDS
+            )
+            needs_refresh = (not self._keys) or cache_expired or (known_key is None)
+            can_attempt = (
+                self._last_attempt_at is None
+                or (now - self._last_attempt_at) >= JWKS_MIN_REFRESH_INTERVAL_SECONDS
+            )
+            if needs_refresh and can_attempt:
+                self._refresh()
+            if not self._keys:
+                raise JwksUnavailableError("No cached JWKS keys available.")
+            return self._keys.get(kid)
+        finally:
+            self._lock.release()
 
     def close(self) -> None:
         self._client.close()
@@ -182,16 +176,8 @@ class JwksKeyStore:
 class AccessTokenVerifier:
     """Verifies ES256 access tokens issued by Supabase Auth."""
 
-    def __init__(
-        self,
-        key_store: JwksKeyStore,
-        *,
-        issuer: str,
-        audience: str,
-    ) -> None:
+    def __init__(self, key_store: JwksKeyStore) -> None:
         self._key_store = key_store
-        self._issuer = issuer
-        self._audience = audience
 
     def verify(self, token: str) -> User:
         try:
@@ -219,20 +205,14 @@ class AccessTokenVerifier:
             raise _not_authenticated()
 
         try:
+            # No clock leeway is allowed (PyJWT defaults to leeway=0, verifying all claims).
             claims = jwt.decode(
                 token,
                 key=public_key,
                 algorithms=["ES256"],
-                issuer=self._issuer,
-                audience=self._audience,
-                options={
-                    "require": ["exp", "sub", "iss", "aud"],
-                    "verify_signature": True,
-                    "verify_exp": True,
-                    "verify_nbf": True,
-                    "verify_iss": True,
-                    "verify_aud": True,
-                },
+                issuer=JWT_ISSUER,
+                audience=JWT_AUDIENCE,
+                options={"require": ["exp", "sub", "iss", "aud"]},
             )
         except PyJWTError:
             raise _not_authenticated() from None
@@ -268,23 +248,9 @@ def extract_bearer_token(authorization: str | None) -> str:
     return parts[1]
 
 
-def _matched_route_path(request: Request) -> str:
-    fastapi_scope = request.scope.get("fastapi")
-    if isinstance(fastapi_scope, Mapping):
-        ctx = fastapi_scope.get("effective_route_context")
-        ctx_path = getattr(ctx, "path", None)
-        if isinstance(ctx_path, str):
-            return ctx_path
-    route = request.scope.get("route")
-    route_path = getattr(route, "path", None)
-    if isinstance(route_path, str):
-        return route_path
-    return request.url.path
-
-
 def require_access_token(request: Request) -> User | None:
     """Require a valid ES256 access token on every route not in PUBLIC_API_ENDPOINTS."""
-    if (request.method.upper(), _matched_route_path(request)) in PUBLIC_API_ENDPOINTS:
+    if (request.method.upper(), request.url.path) in PUBLIC_API_ENDPOINTS:
         return None
     token = extract_bearer_token(request.headers.get("authorization"))
     verifier = request.app.state.token_verifier
