@@ -1,13 +1,33 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.bff.clients import AuthClient, CoreApiClient
-from app.bff.routes import system_router
-from app.bff.sessions import SessionStore
+from app.bff.origin import OriginCheckMiddleware
+from app.bff.routes import auth_router, system_router
+from app.bff.sessions import SessionStore, SessionStoreError
 from app.bff.settings import BffSettings, get_bff_settings
-from app.shared.errors import register_error_handlers
+from app.shared.errors import build_error_response, register_error_handlers
+
+logger = logging.getLogger(__name__)
+
+
+async def _handle_session_store_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, SessionStoreError)
+    logger.warning(
+        "Session store error on %s %s (%s)",
+        request.method,
+        request.url.path,
+        exc.cause_name or type(exc).__name__,
+    )
+    return build_error_response(
+        status_code=503,
+        code="service_unavailable",
+        message="Session store is unavailable.",
+    )
 
 
 def create_app(*, settings: BffSettings | None = None) -> FastAPI:
@@ -48,8 +68,11 @@ def create_app(*, settings: BffSettings | None = None) -> FastAPI:
     app.state.session_store = session_store
     app.state.core_api_client = core_api_client
     app.state.auth_client = auth_client
+    app.add_middleware(OriginCheckMiddleware)
     register_error_handlers(app)
+    app.add_exception_handler(SessionStoreError, _handle_session_store_error)
     app.include_router(system_router)
+    app.include_router(auth_router)
     return app
 
 
