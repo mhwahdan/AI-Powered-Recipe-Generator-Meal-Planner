@@ -31,8 +31,6 @@ DEFAULT_EXCLUDED_DOC_PATHS = frozenset(
 
 NOT_BUILT_YET: list[str] = [
     # Core API (docs/api/openapi.yaml)
-    "getHealth",
-    "getConfig",
     "getCurrentUser",
     # BFF (docs/api/bff.openapi.yaml)
     "getBffHealth",
