@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -109,7 +110,25 @@ async def _handle_http_exception(_request: Request, exc: Exception) -> JSONRespo
     )
 
 
-def _format_error_message(raw_message: Any) -> str:
+def _get_int(ctx: Mapping[str, Any], key: str) -> int | None:
+    value = ctx.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _get_number(ctx: Mapping[str, Any], key: str) -> int | float | Decimal | None:
+    value = ctx.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        return None
+    return value
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return singular if count == 1 else plural
+
+
+def _format_value_error_message(raw_message: Any) -> str:
     if raw_message is None:
         return "Invalid value."
     message = str(raw_message).lstrip()
@@ -118,12 +137,58 @@ def _format_error_message(raw_message: Any) -> str:
     return message.strip() or "Invalid value."
 
 
+def _format_validation_error(err: Mapping[str, Any]) -> str:
+    error_type = err.get("type")
+    raw_ctx = err.get("ctx")
+    ctx: Mapping[str, Any] = raw_ctx if isinstance(raw_ctx, Mapping) else {}
+
+    if error_type == "missing":
+        return "This field is required."
+    if error_type == "string_too_short":
+        min_length = _get_int(ctx, "min_length")
+        if min_length == 1:
+            return "This field is required."
+        if min_length is not None and min_length > 1:
+            return f"Use at least {min_length} characters."
+        return "Invalid value."
+    if error_type == "string_too_long":
+        max_length = _get_int(ctx, "max_length")
+        if max_length is not None and max_length >= 0:
+            return f"Use at most {max_length} {_plural(max_length, 'character', 'characters')}."
+        return "Invalid value."
+    if error_type == "too_short":
+        min_length = _get_int(ctx, "min_length")
+        if min_length is not None and min_length >= 0:
+            return f"Must have at least {min_length} {_plural(min_length, 'item', 'items')}."
+        return "Invalid value."
+    if error_type == "too_long":
+        max_length = _get_int(ctx, "max_length")
+        if max_length is not None and max_length >= 0:
+            return f"Must have at most {max_length} {_plural(max_length, 'item', 'items')}."
+        return "Invalid value."
+    if error_type == "greater_than_equal":
+        ge = _get_number(ctx, "ge")
+        return f"Must be at least {ge}." if ge is not None else "Invalid value."
+    if error_type == "greater_than":
+        gt = _get_number(ctx, "gt")
+        return f"Must be greater than {gt}." if gt is not None else "Invalid value."
+    if error_type == "less_than_equal":
+        le = _get_number(ctx, "le")
+        return f"Must be at most {le}." if le is not None else "Invalid value."
+    if error_type == "less_than":
+        lt = _get_number(ctx, "lt")
+        return f"Must be less than {lt}." if lt is not None else "Invalid value."
+    if error_type == "value_error":
+        return _format_value_error_message(err.get("msg"))
+    return "Invalid value."
+
+
 async def _handle_validation_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
     fields = [
         FieldError(
             field=_format_error_loc(err.get("loc", ())),
-            message=_format_error_message(err.get("msg")),
+            message=_format_validation_error(err),
         )
         for err in exc.errors()
     ]

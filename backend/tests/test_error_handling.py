@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.auth import require_access_token
 from app.api.main import create_app as create_api_app
@@ -289,3 +291,117 @@ def test_docs_and_openapi_paths(
 
     for disabled_path in ("/redoc", "/docs/oauth2-redirect"):
         assert client.get(disabled_path).status_code == 404, (name, disabled_path)
+
+
+class _SampleDiet(StrEnum):
+    VEGAN = "vegan"
+
+
+class _FriendlyValidationPayload(BaseModel):
+    req_missing: str
+    req_non_empty: str = Field(min_length=1)
+    min_chars: str = Field(min_length=8)
+    max_char_one: str = Field(max_length=1)
+    max_chars: str = Field(max_length=254)
+    list_min_one: list[str] = Field(min_length=1)
+    list_min_two: list[str] = Field(min_length=2)
+    list_max_one: list[str] = Field(max_length=1)
+    list_max_three: list[str] = Field(max_length=3)
+    num_ge: int = Field(ge=1)
+    num_le: int = Field(le=12)
+    num_gt: int = Field(gt=0)
+    num_lt: int = Field(lt=5)
+    num_int: int
+    item_id: UUID
+    diet: _SampleDiet
+    text_field: str
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        raise ValueError("Enter a valid email address.")
+
+
+@pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
+def test_validation_error_uses_friendly_messages_for_pydantic_types(
+    name: str,
+    prefix: str,
+    factory: Callable[[], FastAPI],
+) -> None:
+    """GEN-04, UI-02: Pydantic validation errors map to clear user-facing messages."""
+    app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
+
+    @app.post(f"{prefix}/__test-friendly-validation")
+    def validate(payload: _FriendlyValidationPayload) -> dict[str, str]:
+        return {"email": payload.email}
+
+    client = TestClient(app)
+
+    response = client.post(
+        f"{prefix}/__test-friendly-validation",
+        json={
+            "req_non_empty": "",
+            "min_chars": "short",
+            "max_char_one": "ab",
+            "max_chars": "x" * 255,
+            "list_min_one": [],
+            "list_min_two": ["a"],
+            "list_max_one": ["a", "b"],
+            "list_max_three": ["a", "b", "c", "d"],
+            "num_ge": 0,
+            "num_le": 13,
+            "num_gt": 0,
+            "num_lt": 5,
+            "num_int": "abc",
+            "item_id": "not-a-uuid",
+            "diet": "other",
+            "text_field": 123,
+            "email": "bad",
+        },
+    )
+
+    assert response.status_code == 422, name
+    body = response.json()
+    _assert_error_shape(body, code="validation_error")
+    assert body["message"] == "Some fields need your attention."
+
+    by_field = {entry["field"]: entry["message"] for entry in body["fields"]}
+    assert by_field == {
+        "req_missing": "This field is required.",
+        "req_non_empty": "This field is required.",
+        "min_chars": "Use at least 8 characters.",
+        "max_char_one": "Use at most 1 character.",
+        "max_chars": "Use at most 254 characters.",
+        "list_min_one": "Must have at least 1 item.",
+        "list_min_two": "Must have at least 2 items.",
+        "list_max_one": "Must have at most 1 item.",
+        "list_max_three": "Must have at most 3 items.",
+        "num_ge": "Must be at least 1.",
+        "num_le": "Must be at most 12.",
+        "num_gt": "Must be greater than 0.",
+        "num_lt": "Must be less than 5.",
+        "num_int": "Invalid value.",
+        "item_id": "Invalid value.",
+        "diet": "Invalid value.",
+        "text_field": "Invalid value.",
+        "email": "Enter a valid email address.",
+    }
+    for message in by_field.values():
+        for phrase in ("String should", "List should", "Input should", "Field required"):
+            assert phrase not in message
+
+    invalid_json_response = client.post(
+        f"{prefix}/__test-friendly-validation",
+        content=b"{bad json",
+        headers={"Content-Type": "application/json"},
+    )
+    assert invalid_json_response.status_code == 422, name
+    invalid_json_body = invalid_json_response.json()
+    _assert_error_shape(invalid_json_body, code="validation_error")
+    assert invalid_json_body["message"] == "Some fields need your attention."
+    assert all(entry["message"] == "Invalid value." for entry in invalid_json_body["fields"])
