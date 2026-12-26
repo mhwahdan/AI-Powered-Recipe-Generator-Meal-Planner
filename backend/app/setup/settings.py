@@ -59,12 +59,22 @@ def _require_env(env: Mapping[str, str], name: str, *, strip: bool = True) -> st
     return value
 
 
+def _parse_int_env(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError(f"Environment variable {name} must be an integer.") from None
+
+
 def get_setup_settings(environ: Mapping[str, str] | None = None) -> SetupSettings:
     """Load setup command settings from environment variables."""
     env = os.environ if environ is None else environ
     host = env.get("DB_HOST", DEFAULT_DB_HOST).strip() or DEFAULT_DB_HOST
-    port = int(env.get("DB_PORT", str(DEFAULT_DB_PORT)))
-    connect_timeout = int(env.get("DB_CONNECT_TIMEOUT", str(DEFAULT_DB_CONNECT_TIMEOUT)))
+    port = _parse_int_env(env, "DB_PORT", DEFAULT_DB_PORT)
+    connect_timeout = _parse_int_env(env, "DB_CONNECT_TIMEOUT", DEFAULT_DB_CONNECT_TIMEOUT)
     raw_key_file = env.get("AUTH_KEY_FILE", "").strip()
     auth_key_file = Path(raw_key_file) if raw_key_file else DEFAULT_AUTH_KEY_FILE
 

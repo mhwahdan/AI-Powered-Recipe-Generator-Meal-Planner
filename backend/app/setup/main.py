@@ -5,10 +5,12 @@ import secrets
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from cryptography.hazmat.primitives.asymmetric import ec
 from jwt.algorithms import ECAlgorithm
+from jwt.exceptions import PyJWTError
 from psycopg import sql
 
 from app.db.base import APP_SCHEMA
@@ -23,26 +25,42 @@ APP_ROLE = "app"
 AUTH_KEY_UID = 1000
 AUTH_KEY_GID = 1000
 AUTH_KEY_MODE = 0o400
+SETUP_ADVISORY_LOCK_KEY = 0x6D65616C5F736574
+_REQUIRED_ENV_KEYS = frozenset({"GOTRUE_JWT_KEYS", "GOTRUE_JWT_SECRET"})
 
 
-def setup_database(settings: SetupSettings) -> None:
-    """Create and isolate the auth_service and app roles and their schemas."""
-    role_specs = (
-        (AUTH_ROLE, AUTH_SCHEMA, settings.auth_db_password, APP_ROLE),
-        (APP_ROLE, APP_SCHEMA, settings.app_db_password, AUTH_ROLE),
-    )
+class SetupError(Exception):
+    """Expected setup failure with a message safe to show without secrets."""
 
-    with (
-        psycopg.connect(
+
+def _connect_admin(settings: SetupSettings) -> psycopg.Connection[Any]:
+    try:
+        return psycopg.connect(
             host=settings.host,
             port=settings.port,
             dbname=settings.database,
             user=settings.admin_user,
             password=settings.admin_password,
             connect_timeout=settings.connect_timeout,
-        ) as conn,
-        conn.cursor() as cur,
-    ):
+        )
+    except psycopg.OperationalError as exc:
+        if exc.sqlstate in {"28P01", "28000"} or "authentication failed" in str(exc).lower():
+            raise SetupError(
+                "Database authentication failed; check POSTGRES_USER and POSTGRES_PASSWORD."
+            ) from None
+        raise SetupError(
+            f"Could not connect to PostgreSQL at {settings.host}:{settings.port}."
+        ) from None
+
+
+def setup_database(conn: psycopg.Connection[Any], settings: SetupSettings) -> None:
+    """Create and isolate the auth_service and app roles and their schemas."""
+    role_specs = (
+        (AUTH_ROLE, AUTH_SCHEMA, settings.auth_db_password, APP_ROLE),
+        (APP_ROLE, APP_SCHEMA, settings.app_db_password, AUTH_ROLE),
+    )
+
+    with conn.cursor() as cur:
         db_ident = sql.Identifier(settings.database)
         for role, schema, password, _other_role in role_specs:
             role_ident = sql.Identifier(role)
@@ -94,6 +112,66 @@ def _restrict_key_file_permissions(path: Path) -> None:
         os.chown(path, AUTH_KEY_UID, AUTH_KEY_GID)
 
 
+def _unquote_env_value(raw: str) -> str:
+    if raw and raw[0] in {"'", '"'}:
+        if len(raw) < 2 or raw[-1] != raw[0]:
+            raise ValueError("Unterminated quoted value.")
+        return raw[1:-1]
+    return raw
+
+
+def _validate_signing_key_file(key_file: Path) -> None:
+    try:
+        raw_bytes = key_file.read_bytes()
+    except OSError:
+        raise SetupError(f"Could not read signing key file: {key_file}") from None
+
+    try:
+        values: dict[str, str] = {}
+        for line in raw_bytes.decode("utf-8").splitlines():
+            if not line.strip():
+                continue
+            key, raw_value = line.split("=", 1)
+            if key in values:
+                raise ValueError("Duplicate env key.")
+            values[key] = _unquote_env_value(raw_value)
+
+        if set(values.keys()) != _REQUIRED_ENV_KEYS:
+            raise ValueError("Missing required env keys.")
+
+        if not values["GOTRUE_JWT_SECRET"].strip():
+            raise ValueError("Empty JWT secret.")
+
+        keys = json.loads(values["GOTRUE_JWT_KEYS"])
+        if not isinstance(keys, list) or len(keys) != 1:
+            raise ValueError("Expected a single JWK.")
+
+        jwk = keys[0]
+        if not isinstance(jwk, dict):
+            raise ValueError("JWK must be an object.")
+        if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
+            raise ValueError("JWK must be an EC P-256 key.")
+        if jwk.get("alg") != "ES256" or jwk.get("use") != "sig":
+            raise ValueError("JWK must have alg ES256 and use sig.")
+        kid = jwk.get("kid")
+        if not isinstance(kid, str) or not kid.strip():
+            raise ValueError("JWK must have a non-empty kid.")
+        key_ops = jwk.get("key_ops")
+        if not isinstance(key_ops, list) or len(key_ops) != 2 or set(key_ops) != {"sign", "verify"}:
+            raise ValueError("JWK must have key_ops sign and verify.")
+        d = jwk.get("d")
+        if not isinstance(d, str) or not d:
+            raise ValueError("JWK must include the private key component.")
+
+        parsed = ECAlgorithm.from_jwk(jwk)
+        if not isinstance(parsed, ec.EllipticCurvePrivateKey) or not isinstance(
+            parsed.curve, ec.SECP256R1
+        ):
+            raise ValueError("JWK did not load as a P-256 private key.")
+    except (UnicodeDecodeError, ValueError, TypeError, KeyError, PyJWTError):
+        raise SetupError(f"Existing signing key file is invalid: {key_file}") from None
+
+
 def _build_signing_env_content() -> bytes:
     private_key = ec.generate_private_key(ec.SECP256R1())
     jwk_data = json.loads(ECAlgorithm.to_jwk(private_key))
@@ -111,11 +189,12 @@ def _build_signing_env_content() -> bytes:
 
 
 def ensure_signing_key(key_file: Path) -> bool:
-    """Write an ES256 signing key env file once, leaving an existing file untouched."""
+    """Write an ES256 signing key env file once; validate an existing file unchanged."""
     if key_file.is_dir():
-        raise IsADirectoryError(f"Signing key path is a directory: {key_file}")
+        raise SetupError(f"Signing key path is a directory: {key_file}")
     if key_file.exists():
-        logger.info("Signing key file already exists; leaving it unchanged.")
+        _validate_signing_key_file(key_file)
+        logger.info("Existing signing key file is valid; leaving it unchanged.")
         return False
 
     key_file.parent.mkdir(parents=True, exist_ok=True)
@@ -139,14 +218,28 @@ def ensure_signing_key(key_file: Path) -> bool:
 
 
 def run_setup(settings: SetupSettings) -> None:
-    """Prepare database roles/schemas, signing key file, and app migrations."""
-    setup_database(settings)
-    ensure_signing_key(settings.auth_key_file)
-    upgrade_database(settings.app_url)
+    """Prepare database roles/schemas, signing key file, and app migrations under one lock."""
+    with _connect_admin(settings) as conn:
+        conn.execute("SELECT pg_advisory_lock(%s)", (SETUP_ADVISORY_LOCK_KEY,))
+        conn.commit()
+        setup_database(conn, settings)
+        conn.commit()
+        ensure_signing_key(settings.auth_key_file)
+        upgrade_database(settings.app_url)
     logger.info("Setup complete.")
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)-5.5s [%(name)s] %(message)s")
-    settings = get_setup_settings()
-    run_setup(settings)
+    try:
+        try:
+            settings = get_setup_settings()
+        except ValueError as exc:
+            raise SetupError(str(exc)) from None
+        run_setup(settings)
+    except SetupError as exc:
+        print(f"Setup failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        print(f"Setup failed with unexpected error: {type(exc).__name__}", file=sys.stderr)
+        sys.exit(1)

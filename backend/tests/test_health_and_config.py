@@ -22,13 +22,7 @@ from app.api.settings import (
     get_api_settings,
 )
 from app.db.settings import DatabaseSettings
-
-
-def _get_closed_local_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        address = sock.getsockname()
-        return int(address[1])
+from tests.helpers import get_closed_local_port as _get_closed_local_port
 
 
 def _pg_msg(tag: bytes, body: bytes) -> bytes:
