@@ -1,6 +1,6 @@
 # 0004: Gemini behind one interface, with a sample mode
 
-**Status:** Accepted, except the API choice, which is Proposed
+**Status:** Accepted. The API choice was settled by the step 2 spec
 
 **Context.** Reviewers may not have a Gemini key, and tests must not depend on a paid, changing outside service.
 
