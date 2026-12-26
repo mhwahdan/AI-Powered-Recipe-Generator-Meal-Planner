@@ -1,0 +1,76 @@
+name: meal-planner
+
+services:
+  db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      # Local development defaults so `docker compose up` works without a .env file.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-postgres-password}
+      POSTGRES_DB: ${POSTGRES_DB:-meal_planner}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  setup:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.setup"]
+    # Runs as root only to hand /auth-key/signing.env to user 1000 with mode 0400 (AUTH-02).
+    user: "0:0"
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      # Local development defaults so `docker compose up` works without a .env file.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-postgres-password}
+      POSTGRES_DB: ${POSTGRES_DB:-meal_planner}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-dev-app-db-password}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-dev-auth-db-password}
+      AUTH_KEY_FILE: /auth-key/signing.env
+    volumes:
+      - auth_key:/auth-key
+
+  auth:
+    image: supabase/gotrue:v2.200.0
+    command: ["auth", "-c", "/auth-key/signing.env"]
+    depends_on:
+      db:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+    environment:
+      GOTRUE_DB_DRIVER: postgres
+      # Local development default password for the auth_service database role.
+      DATABASE_URL: postgres://auth_service:${AUTH_DB_PASSWORD:-local-dev-auth-db-password}@db:5432/${POSTGRES_DB:-meal_planner}
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: "9999"
+      API_EXTERNAL_URL: http://auth:9999
+      GOTRUE_SITE_URL: http://localhost:8080
+      GOTRUE_JWT_ISSUER: meal-planner-auth
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_EXP: "600"
+      GOTRUE_SESSIONS_TIMEBOX: 168h
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: "10"
+      GOTRUE_PASSWORD_MIN_LENGTH: "8"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+    volumes:
+      - auth_key:/auth-key:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db_data:
+  auth_key:
