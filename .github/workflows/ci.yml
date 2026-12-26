@@ -76,7 +76,7 @@ jobs:
 
       - name: Start test services
         working-directory: .
-        run: docker compose -f compose.test.yaml up -d --wait
+        run: docker compose -f compose.test.yaml up -d --build --wait
 
       - name: Run tests
         run: uv run pytest
@@ -89,7 +89,7 @@ jobs:
       - name: Stop test services
         if: always()
         working-directory: .
-        run: docker compose -f compose.test.yaml down
+        run: docker compose -f compose.test.yaml down -v
 
   contracts:
     name: contracts
