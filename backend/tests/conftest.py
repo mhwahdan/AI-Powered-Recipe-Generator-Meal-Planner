@@ -14,6 +14,7 @@ from tests import clear_core_api_env
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://postgres:postgres@127.0.0.1:55432/meal_planner_test"
 )
+DEFAULT_TEST_AUTH_URL = "http://127.0.0.1:59999"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -35,6 +36,12 @@ def resolve_test_database_url(raw_url: str | None = None) -> URL:
             f"Tests must run against a dedicated '*_test' database, got {url.database!r}."
         )
     return url
+
+
+def resolve_test_auth_url(raw_url: str | None = None) -> str:
+    """Resolve the Supabase Auth URL used by integration tests."""
+    candidate = raw_url if raw_url is not None else os.environ.get("TEST_AUTH_URL")
+    return (candidate or DEFAULT_TEST_AUTH_URL).strip().rstrip("/")
 
 
 def _truncate_app_tables(engine: Engine) -> None:
@@ -78,6 +85,11 @@ def _create_app_schema(database_url: URL) -> None:
 @pytest.fixture(scope="session")
 def test_database_url() -> URL:
     return resolve_test_database_url()
+
+
+@pytest.fixture(scope="session")
+def test_auth_url() -> str:
+    return resolve_test_auth_url()
 
 
 @pytest.fixture(scope="session")

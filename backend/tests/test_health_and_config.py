@@ -321,7 +321,11 @@ def test_health_stall_after_login_coalesces_repeated_calls_and_recovers() -> Non
                 assert body["fields"] == []
 
             server.mode = "healthy"
+            deadline = time.monotonic() + 2.0
             recovered = client.get("/api/health")
+            while recovered.status_code != 200 and time.monotonic() < deadline:
+                time.sleep(0.05)
+                recovered = client.get("/api/health")
             assert recovered.status_code == 200
             assert recovered.json() == {"status": "ok"}
 

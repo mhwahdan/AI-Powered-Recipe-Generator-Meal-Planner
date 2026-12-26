@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+import httpx2
 import jwt
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -614,3 +615,67 @@ def test_every_core_api_route_outside_public_list_requires_token(
                 ok = client.get(protected_path, headers={"Authorization": f"Bearer {token}"})
                 assert ok.status_code == 200, protected_path
                 assert ok.json() == {"ok": True}
+
+
+def test_ac_api_05_core_api_accepts_token_from_real_supabase_auth(
+    test_auth_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-API-05, AUTH-02, AUTH-03, API-01, GEN-08: real auth token accepted by /api/me."""
+    email = f"ac-api-05-{uuid.uuid4().hex}@example.com"
+    password = f"TestPass-{uuid.uuid4().hex[:12]}"
+
+    with httpx2.Client(
+        base_url=test_auth_url,
+        timeout=httpx2.Timeout(10.0),
+        follow_redirects=False,
+        trust_env=False,
+    ) as auth_client:
+        health_response = auth_client.get("/health")
+        assert health_response.status_code == 200
+
+        jwks_response = auth_client.get("/.well-known/jwks.json")
+        assert jwks_response.status_code == 200
+        jwks_payload = jwks_response.json()
+        assert isinstance(jwks_payload, dict)
+        keys = jwks_payload.get("keys")
+        assert isinstance(keys, list) and len(keys) >= 1
+        for entry in keys:
+            assert isinstance(entry, dict)
+            assert "d" not in entry
+
+        signup_response = auth_client.post(
+            "/signup",
+            json={"email": email, "password": password},
+        )
+        assert signup_response.status_code == 200, (
+            f"Unexpected signup status: {signup_response.status_code}"
+        )
+        signup_payload = signup_response.json()
+
+    access_token = signup_payload.get("access_token")
+    assert isinstance(access_token, str) and access_token != ""
+    refresh_token = signup_payload.get("refresh_token")
+
+    user_payload = signup_payload.get("user")
+    assert isinstance(user_payload, dict)
+    user_id = user_payload.get("id")
+    assert isinstance(user_id, str)
+    assert str(uuid.UUID(user_id)) == user_id.lower()
+    assert user_payload.get("email") == email
+
+    header = jwt.get_unverified_header(access_token)
+    assert header.get("alg") == "ES256"
+    kid = header.get("kid")
+    assert isinstance(kid, str) and kid.strip() != ""
+
+    app = create_app(settings=_make_settings(test_auth_url))
+    with caplog.at_level("DEBUG"), TestClient(app) as client:
+        response = client.get("/api/me", headers={"Authorization": f"Bearer {access_token}"})
+
+    assert response.status_code == 200
+    assert response.json() == {"id": user_id, "email": email}
+    assert password not in caplog.text
+    assert access_token not in caplog.text
+    if isinstance(refresh_token, str) and refresh_token:
+        assert refresh_token not in caplog.text
