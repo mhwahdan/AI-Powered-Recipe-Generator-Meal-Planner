@@ -1,9 +1,10 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.db.settings import DatabaseSettings, get_database_settings, normalize_database_url
 
@@ -44,3 +45,40 @@ def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+def create_health_check_engine(
+    database_url: str | URL,
+    *,
+    timeout_seconds: int = 2,
+) -> Engine:
+    """Create a short-timeout, non-pooled SQLAlchemy engine for readiness probes."""
+    if timeout_seconds < 1:
+        raise ValueError(f"timeout_seconds must be at least 1, got {timeout_seconds}.")
+
+    resolved_url = normalize_database_url(database_url)
+    existing_options = resolved_url.query.get("options")
+    timeout_option = f"-c statement_timeout={timeout_seconds * 1000}"
+    if isinstance(existing_options, tuple):
+        option_parts = [*existing_options, timeout_option]
+    elif existing_options:
+        option_parts = [existing_options, timeout_option]
+    else:
+        option_parts = [timeout_option]
+    combined_options = " ".join(option_parts)
+
+    probe_url = resolved_url.difference_update_query(("connect_timeout", "options"))
+    return create_engine(
+        probe_url,
+        poolclass=NullPool,
+        connect_args={
+            "connect_timeout": timeout_seconds,
+            "options": combined_options,
+        },
+    )
+
+
+def check_database_health(engine: Engine) -> None:
+    """Verify the database responds to a trivial query."""
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
