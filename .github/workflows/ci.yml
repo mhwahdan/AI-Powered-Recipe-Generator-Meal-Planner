@@ -16,6 +16,7 @@ jobs:
   secrets:
     name: secrets
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +45,7 @@ jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -94,6 +96,7 @@ jobs:
   frontend:
     name: frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
@@ -126,6 +129,7 @@ jobs:
   contracts:
     name: contracts
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,11 +161,147 @@ jobs:
           npm run generate:api-types
           git diff --exit-code -- src/api/schema.ts
 
+  app:
+    name: app
+    needs: [secrets, backend, frontend, contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Build and start app containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          docker compose up -d --build --wait
+
+      - name: Verify setup exit code and health endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          setup_id="$(docker compose ps -a -q setup)"
+          test -n "${setup_id}"
+          setup_state="$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "${setup_id}")"
+          echo "setup container state: ${setup_state}"
+          test "${setup_state}" = "exited:0"
+
+          api_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://localhost:8080/api/health)"
+          echo "/api/health -> ${api_status}"
+          test "${api_status}" = "200"
+
+          bff_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://localhost:8080/bff/health)"
+          echo "/bff/health -> ${bff_status}"
+          test "${bff_status}" = "200"
+
+      - name: Run Playwright browser tests
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Run Schemathesis against BFF contract
+        run: |
+          uvx schemathesis==4.36.5 run docs/api/bff.openapi.yaml \
+            --url http://127.0.0.1:8080 \
+            --include-by '/x-spec-status == ready' \
+            --exclude-checks positive_data_acceptance \
+            --seed 1 \
+            --continue-on-failure
+
+      - name: Run Schemathesis against core API contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(docker compose exec -T bff python -m app.bff.demo_token | tr -d '\r\n')"
+          test -n "${token}"
+          echo "::add-mask::${token}"
+          uvx schemathesis==4.36.5 run docs/api/openapi.yaml \
+            --url http://127.0.0.1:8080 \
+            --header "Authorization: Bearer ${token}" \
+            --include-by '/x-spec-status == ready' \
+            --exclude-checks positive_data_acceptance \
+            --seed 1 \
+            --continue-on-failure
+
+      - name: Print container status and logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+
+      # The Playwright trace contains the session cookie of a throwaway demo account in CI, which is acceptable.
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failure-artifacts
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop app containers
+        if: always()
+        run: docker compose down -v
+
+  scale:
+    name: scale
+    needs: [secrets, backend, frontend, contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build and start scaled app containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          docker compose up -d --build --wait --scale bff=2 --scale api=2
+
+      - name: Verify demo sign-in and bootstrap across replicas
+        run: python3 scripts/check_scale.py --base-url http://127.0.0.1:8080
+
+      - name: Print container status and logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+
+      - name: Stop scaled app containers
+        if: always()
+        run: docker compose down -v
+
   ci-passed:
     name: ci-passed
-    needs: [secrets, backend, frontend, contracts]
+    needs: [secrets, backend, frontend, contracts, app, scale]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check all required jobs succeeded
         env:
