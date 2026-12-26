@@ -22,26 +22,18 @@ class CoreApiError(AppError):
 
 
 @dataclass(frozen=True)
-class CoreApiResponse:
+class ClientResponse:
     status_code: int
     data: Any = field(repr=False)
 
 
-@dataclass(frozen=True)
-class AuthResponse:
-    status_code: int
-    data: Any = field(repr=False)
+class _HttpClient:
+    """Shared HTTP client base for BFF upstream services."""
 
+    _service_name: str
+    _unavailable_message: str
 
-class CoreApiClient:
-    """HTTP client for calling the core API from the BFF."""
-
-    def __init__(
-        self,
-        base_url: str,
-        *,
-        timeout_seconds: float = DEFAULT_API_TIMEOUT_SECONDS,
-    ) -> None:
+    def __init__(self, base_url: str, *, timeout_seconds: float) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
         self._client = httpx2.Client(
@@ -65,9 +57,41 @@ class CoreApiClient:
 
     def __repr__(self) -> str:
         return (
-            f"CoreApiClient(base_url={redact_url(self._base_url)!r}, "
+            f"{type(self).__name__}(base_url={redact_url(self._base_url)!r}, "
             f"timeout_seconds={self._timeout_seconds!r})"
         )
+
+    def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        json: Any = None,
+    ) -> httpx2.Response:
+        headers = {"Authorization": f"Bearer {access_token}"} if access_token is not None else None
+        try:
+            return self._client.request(
+                method,
+                path,
+                headers=headers,
+                params=params,
+                json=json,
+            )
+        except httpx2.HTTPError as exc:
+            logger.warning(
+                "%s request %s %s failed (%s)",
+                self._service_name,
+                method,
+                path,
+                type(exc).__name__,
+            )
+            raise AppError(
+                status_code=503,
+                code="service_unavailable",
+                message=self._unavailable_message,
+            ) from None
 
     def request(
         self,
@@ -77,25 +101,73 @@ class CoreApiClient:
         access_token: str | None = None,
         params: Mapping[str, Any] | None = None,
         json: Any = None,
-    ) -> CoreApiResponse:
-        headers: dict[str, str] | None = None
-        if access_token is not None:
-            headers = {"Authorization": f"Bearer {access_token}"}
-        try:
-            response = self._client.request(
-                method,
-                path,
-                headers=headers,
-                params=params,
-                json=json,
-            )
-        except httpx2.HTTPError as exc:
-            logger.warning("Core API request %s %s failed (%s)", method, path, type(exc).__name__)
-            raise AppError(
-                status_code=503,
-                code="service_unavailable",
-                message="Core API is unavailable.",
-            ) from None
+    ) -> ClientResponse:
+        raise NotImplementedError
+
+    def get(
+        self,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> ClientResponse:
+        return self.request("GET", path, access_token=access_token, params=params)
+
+    def post(
+        self,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        json: Any = None,
+    ) -> ClientResponse:
+        return self.request("POST", path, access_token=access_token, params=params, json=json)
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        _exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+class CoreApiClient(_HttpClient):
+    """HTTP client for calling the core API from the BFF."""
+
+    _service_name = "Core API"
+    _unavailable_message = "Core API is unavailable."
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_seconds: float = DEFAULT_API_TIMEOUT_SECONDS,
+    ) -> None:
+        super().__init__(base_url, timeout_seconds=timeout_seconds)
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        access_token: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        json: Any = None,
+    ) -> ClientResponse:
+        response = self._send(
+            method,
+            path,
+            access_token=access_token,
+            params=params,
+            json=json,
+        )
 
         if response.status_code >= 400:
             try:
@@ -113,7 +185,7 @@ class CoreApiClient:
                 raise AppError(
                     status_code=503,
                     code="service_unavailable",
-                    message="Core API is unavailable.",
+                    message=self._unavailable_message,
                 ) from None
             raise CoreApiError(
                 status_code=response.status_code,
@@ -132,11 +204,11 @@ class CoreApiClient:
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message="Core API is unavailable.",
+                message=self._unavailable_message,
             )
 
         if response.status_code == 204 and not response.content:
-            return CoreApiResponse(status_code=204, data=None)
+            return ClientResponse(status_code=204, data=None)
 
         try:
             data = response.json()
@@ -150,38 +222,9 @@ class CoreApiClient:
             raise AppError(
                 status_code=503,
                 code="service_unavailable",
-                message="Core API is unavailable.",
+                message=self._unavailable_message,
             ) from None
-        return CoreApiResponse(status_code=response.status_code, data=data)
-
-    def get(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-    ) -> CoreApiResponse:
-        return self.request("GET", path, access_token=access_token, params=params)
-
-    def post(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> CoreApiResponse:
-        return self.request("POST", path, access_token=access_token, params=params, json=json)
-
-    def put(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> CoreApiResponse:
-        return self.request("PUT", path, access_token=access_token, params=params, json=json)
+        return ClientResponse(status_code=response.status_code, data=data)
 
     def delete(
         self,
@@ -189,26 +232,15 @@ class CoreApiClient:
         *,
         access_token: str | None = None,
         params: Mapping[str, Any] | None = None,
-    ) -> CoreApiResponse:
+    ) -> ClientResponse:
         return self.request("DELETE", path, access_token=access_token, params=params)
 
-    def close(self) -> None:
-        self._client.close()
 
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc: BaseException | None,
-        _tb: TracebackType | None,
-    ) -> None:
-        self.close()
-
-
-class AuthClient:
+class AuthClient(_HttpClient):
     """HTTP client for calling Supabase Auth from the BFF."""
+
+    _service_name = "Auth"
+    _unavailable_message = "Authentication service is unavailable."
 
     def __init__(
         self,
@@ -216,32 +248,7 @@ class AuthClient:
         *,
         timeout_seconds: float = DEFAULT_AUTH_TIMEOUT_SECONDS,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._timeout_seconds = timeout_seconds
-        self._client = httpx2.Client(
-            base_url=self._base_url,
-            timeout=httpx2.Timeout(timeout_seconds),
-            follow_redirects=False,
-            trust_env=False,
-        )
-
-    @property
-    def timeout_seconds(self) -> float:
-        return self._timeout_seconds
-
-    @property
-    def trust_env(self) -> bool:
-        return self._client.trust_env
-
-    @property
-    def is_closed(self) -> bool:
-        return self._client.is_closed
-
-    def __repr__(self) -> str:
-        return (
-            f"AuthClient(base_url={redact_url(self._base_url)!r}, "
-            f"timeout_seconds={self._timeout_seconds!r})"
-        )
+        super().__init__(base_url, timeout_seconds=timeout_seconds)
 
     def request(
         self,
@@ -251,28 +258,17 @@ class AuthClient:
         access_token: str | None = None,
         params: Mapping[str, Any] | None = None,
         json: Any = None,
-    ) -> AuthResponse:
-        headers: dict[str, str] | None = None
-        if access_token is not None:
-            headers = {"Authorization": f"Bearer {access_token}"}
-        try:
-            response = self._client.request(
-                method,
-                path,
-                headers=headers,
-                params=params,
-                json=json,
-            )
-        except httpx2.HTTPError as exc:
-            logger.warning("Auth request %s %s failed (%s)", method, path, type(exc).__name__)
-            raise AppError(
-                status_code=503,
-                code="service_unavailable",
-                message="Authentication service is unavailable.",
-            ) from None
+    ) -> ClientResponse:
+        response = self._send(
+            method,
+            path,
+            access_token=access_token,
+            params=params,
+            json=json,
+        )
 
         if not response.content:
-            return AuthResponse(status_code=response.status_code, data=None)
+            return ClientResponse(status_code=response.status_code, data=None)
 
         try:
             data: Any = response.json()
@@ -284,37 +280,4 @@ class AuthClient:
                 response.status_code,
             )
             data = None
-        return AuthResponse(status_code=response.status_code, data=data)
-
-    def get(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-    ) -> AuthResponse:
-        return self.request("GET", path, access_token=access_token, params=params)
-
-    def post(
-        self,
-        path: str,
-        *,
-        access_token: str | None = None,
-        params: Mapping[str, Any] | None = None,
-        json: Any = None,
-    ) -> AuthResponse:
-        return self.request("POST", path, access_token=access_token, params=params, json=json)
-
-    def close(self) -> None:
-        self._client.close()
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc: BaseException | None,
-        _tb: TracebackType | None,
-    ) -> None:
-        self.close()
+        return ClientResponse(status_code=response.status_code, data=data)
