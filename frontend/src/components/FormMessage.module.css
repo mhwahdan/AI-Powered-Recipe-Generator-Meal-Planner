@@ -1,0 +1,25 @@
+.message {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-size: var(--text-sm);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  background-color: var(--color-error-bg);
+  border-color: var(--color-error-border);
+  color: var(--color-error-text);
+}
+
+.error:focus {
+  outline: 3px solid var(--color-error);
+  outline-offset: 2px;
+}
+
+.info {
+  background-color: var(--color-primary-subtle);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
