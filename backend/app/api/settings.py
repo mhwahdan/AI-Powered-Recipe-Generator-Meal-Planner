@@ -4,14 +4,21 @@ from dataclasses import dataclass, field
 
 from app.db.settings import DatabaseSettings, get_database_settings
 
-DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS = 2
+DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
 class ApiSettings:
     database: DatabaseSettings
     gemini_api_key: str = field(default="", repr=False)
-    health_check_timeout_seconds: int = DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS
+    health_check_timeout_seconds: float = DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS
+
+    def __post_init__(self) -> None:
+        if self.health_check_timeout_seconds <= 0:
+            raise ValueError(
+                "health_check_timeout_seconds must be positive, "
+                f"got {self.health_check_timeout_seconds}."
+            )
 
     @property
     def sample_mode(self) -> bool:
@@ -23,17 +30,7 @@ def get_api_settings(environ: Mapping[str, str] | None = None) -> ApiSettings:
     env = os.environ if environ is None else environ
     database = get_database_settings(env)
     gemini_api_key = env.get("GEMINI_API_KEY", "").strip()
-    raw_timeout = env.get(
-        "DB_HEALTH_CHECK_TIMEOUT",
-        str(DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS),
-    ).strip()
-    health_check_timeout_seconds = int(raw_timeout)
-    if health_check_timeout_seconds < 1:
-        raise ValueError(
-            f"DB_HEALTH_CHECK_TIMEOUT must be at least 1, got {health_check_timeout_seconds}."
-        )
     return ApiSettings(
         database=database,
         gemini_api_key=gemini_api_key,
-        health_check_timeout_seconds=health_check_timeout_seconds,
     )
