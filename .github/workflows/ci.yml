@@ -74,8 +74,22 @@ jobs:
       - name: Check import rules
         run: uv run lint-imports
 
+      - name: Start test services
+        working-directory: .
+        run: docker compose -f compose.test.yaml up -d --wait
+
       - name: Run tests
         run: uv run pytest
+
+      - name: Print test service logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose -f compose.test.yaml logs --no-color
+
+      - name: Stop test services
+        if: always()
+        working-directory: .
+        run: docker compose -f compose.test.yaml down --remove-orphans
 
   contracts:
     name: contracts
