@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "src/api/schema.ts"] },
+  { ignores: ["dist", "src/api/schema.ts", "test-results", "playwright-report", "blob-report"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
@@ -18,7 +18,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["*.{js,ts}"],
+    files: ["*.{js,ts}", "e2e/**/*.ts"],
     languageOptions: {
       globals: globals.node,
     },
