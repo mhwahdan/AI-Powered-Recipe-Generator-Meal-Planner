@@ -1,13 +1,22 @@
 import logging
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Response
+from fastapi import Request, Response
 
 from app.bff.clients import AuthClient, ClientResponse
-from app.bff.sessions import SESSION_TTL_SECONDS, SessionData, SessionStore
+from app.bff.sessions import (
+    REFRESH_LOCK_POLL_INTERVAL_SECONDS,
+    SESSION_TTL_SECONDS,
+    SessionData,
+    SessionEntry,
+    SessionStore,
+    SessionStoreError,
+)
+from app.bff.settings import BffSettings
 from app.shared.errors import AppError, FieldError
 from app.shared.schemas import User
 
@@ -231,30 +240,26 @@ def parse_auth_session(response: ClientResponse, *, operation: AuthOperation) ->
 
 def register_user(
     auth_client: AuthClient,
-    session_store: SessionStore,
     *,
     email: str,
     password: str,
-) -> tuple[User, str]:
-    """Register a user via Supabase Auth (retrying 500 once) and store a new session."""
+) -> SessionData:
+    """Register a user via Supabase Auth (retrying 500 once) and return session data."""
     response = auth_client.post("/signup", json={"email": email, "password": password})
     if response.status_code == 500:
         response = auth_client.post("/signup", json={"email": email, "password": password})
     if not (200 <= response.status_code < 300):
         raise translate_auth_error(response, operation="register")
-    session_data = parse_auth_session(response, operation="register")
-    token = session_store.create(session_data)
-    return session_data.user, token
+    return parse_auth_session(response, operation="register")
 
 
 def login_user(
     auth_client: AuthClient,
-    session_store: SessionStore,
     *,
     email: str,
     password: str,
-) -> tuple[User, str]:
-    """Sign in via Supabase Auth (never retrying) and store a new session."""
+) -> SessionData:
+    """Sign in via Supabase Auth (never retrying) and return session data."""
     if not is_valid_email(email):
         raise invalid_credentials_error()
     response = auth_client.post(
@@ -264,6 +269,139 @@ def login_user(
     )
     if not (200 <= response.status_code < 300):
         raise translate_auth_error(response, operation="login")
-    session_data = parse_auth_session(response, operation="login")
-    token = session_store.create(session_data)
-    return session_data.user, token
+    return parse_auth_session(response, operation="login")
+
+
+def revoke_access_token_in_auth(
+    auth_client: AuthClient,
+    access_token: str,
+) -> ClientResponse | None:
+    """Call POST /logout?scope=local in Supabase Auth, returning None on transport error."""
+    try:
+        return auth_client.post(
+            "/logout",
+            params={"scope": "local"},
+            access_token=access_token,
+        )
+    except AppError:
+        return None
+
+
+def _refresh_access_token_for_logout(
+    auth_client: AuthClient,
+    refresh_token: str,
+) -> str | None:
+    try:
+        response = auth_client.post(
+            "/token",
+            params={"grant_type": "refresh_token"},
+            json={"refresh_token": refresh_token},
+        )
+    except AppError:
+        return None
+    if not (200 <= response.status_code < 300):
+        logger.warning("Auth refresh before logout failed with status %s", response.status_code)
+        return None
+    try:
+        refreshed = parse_auth_session(response, operation="refresh")
+    except AppError:
+        return None
+    return refreshed.access_token
+
+
+def _revoke_in_auth(auth_client: AuthClient, session: SessionData) -> None:
+    if session.access_token_expires_at <= datetime.now(UTC):
+        refreshed_token = _refresh_access_token_for_logout(auth_client, session.refresh_token)
+        if refreshed_token is None:
+            return
+        response = revoke_access_token_in_auth(auth_client, refreshed_token)
+        if response is not None and not (200 <= response.status_code < 300):
+            logger.warning("Auth logout failed with status %s", response.status_code)
+        return
+
+    response = revoke_access_token_in_auth(auth_client, session.access_token)
+    if response is None or (200 <= response.status_code < 300):
+        return
+    if response.status_code in {401, 403}:
+        refreshed_token = _refresh_access_token_for_logout(auth_client, session.refresh_token)
+        if refreshed_token is None:
+            return
+        retry = revoke_access_token_in_auth(auth_client, refreshed_token)
+        if retry is not None and not (200 <= retry.status_code < 300):
+            logger.warning("Auth logout retry failed with status %s", retry.status_code)
+        return
+    logger.warning("Auth logout failed with status %s", response.status_code)
+
+
+def end_session(
+    *,
+    session_token: str,
+    session_store: SessionStore,
+    auth_client: AuthClient,
+    lock_ttl_seconds: float,
+    lock_wait_timeout_seconds: float,
+) -> None:
+    """Delete a session in Redis and revoke it locally in Supabase Auth (best effort)."""
+    if not session_token:
+        return
+    if session_store.get_with_raw(session_token) is None:
+        session_store.delete(session_token)
+        return
+
+    deadline = time.monotonic() + lock_wait_timeout_seconds
+    owner: str | None = None
+    while owner is None:
+        owner = session_store.acquire_refresh_lock(session_token, ttl_seconds=lock_ttl_seconds)
+        if owner is not None:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(REFRESH_LOCK_POLL_INTERVAL_SECONDS, remaining))
+
+    current: SessionEntry | None = None
+    try:
+        current = session_store.get_with_raw(session_token)
+        session_store.delete(session_token)
+    finally:
+        if owner is not None:
+            try:
+                session_store.release_refresh_lock(session_token, owner)
+            except SessionStoreError as exc:
+                logger.warning(
+                    "Failed to release refresh lock (%s)",
+                    exc.cause_name or type(exc).__name__,
+                )
+
+    if current is not None:
+        _revoke_in_auth(auth_client, current.session)
+
+
+def complete_sign_in(
+    *,
+    request: Request,
+    response: Response,
+    session_data: SessionData,
+    session_store: SessionStore,
+    auth_client: AuthClient,
+    settings: BffSettings,
+) -> User:
+    """Save the new session, set its cookie, then end any replaced session (BFF-09)."""
+    old_token = request.cookies.get(SESSION_COOKIE_NAME)
+    new_token = session_store.create(session_data)
+    set_session_cookie(response, new_token, secure=settings.cookie_secure)
+    if old_token and old_token != new_token:
+        try:
+            end_session(
+                session_token=old_token,
+                session_store=session_store,
+                auth_client=auth_client,
+                lock_ttl_seconds=settings.refresh_lock_ttl_seconds,
+                lock_wait_timeout_seconds=settings.refresh_lock_wait_timeout_seconds,
+            )
+        except SessionStoreError as exc:
+            logger.warning(
+                "Failed to end replaced session (%s)",
+                exc.cause_name or type(exc).__name__,
+            )
+    return session_data.user

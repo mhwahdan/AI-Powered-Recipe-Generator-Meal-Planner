@@ -1,17 +1,20 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.bff.auth import (
     EMAIL_MAX_LENGTH,
     PASSWORD_MAX_BYTES,
     PASSWORD_MIN_LENGTH,
+    SESSION_COOKIE_NAME,
+    clear_session_cookie,
+    complete_sign_in,
+    end_session,
     is_valid_email,
     login_user,
     normalize_email,
     register_user,
-    set_session_cookie,
 )
 from app.bff.clients import AuthClient
 from app.bff.dependencies import get_auth_client, get_session_store, get_settings
@@ -80,19 +83,25 @@ class LoginRequest(BaseModel):
 )
 def bff_register(
     payload: RegisterRequest,
+    request: Request,
     response: Response,
     auth_client: Annotated[AuthClient, Depends(get_auth_client)],
     session_store: Annotated[SessionStore, Depends(get_session_store)],
     settings: Annotated[BffSettings, Depends(get_settings)],
 ) -> User:
-    user, token = register_user(
+    session_data = register_user(
         auth_client,
-        session_store,
         email=payload.email,
         password=payload.password,
     )
-    set_session_cookie(response, token, secure=settings.cookie_secure)
-    return user
+    return complete_sign_in(
+        request=request,
+        response=response,
+        session_data=session_data,
+        session_store=session_store,
+        auth_client=auth_client,
+        settings=settings,
+    )
 
 
 @router.post(
@@ -109,16 +118,53 @@ def bff_register(
 )
 def bff_login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     auth_client: Annotated[AuthClient, Depends(get_auth_client)],
     session_store: Annotated[SessionStore, Depends(get_session_store)],
     settings: Annotated[BffSettings, Depends(get_settings)],
 ) -> User:
-    user, token = login_user(
+    session_data = login_user(
         auth_client,
-        session_store,
         email=payload.email,
         password=payload.password,
     )
-    set_session_cookie(response, token, secure=settings.cookie_secure)
-    return user
+    return complete_sign_in(
+        request=request,
+        response=response,
+        session_data=session_data,
+        session_store=session_store,
+        auth_client=auth_client,
+        settings=settings,
+    )
+
+
+@router.post(
+    "/bff/auth/logout",
+    operation_id="bffLogout",
+    summary="Sign out",
+    description="Public, so that signing out twice also succeeds.",
+    status_code=204,
+    response_class=Response,
+    responses={
+        403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
+    },
+)
+def bff_logout(
+    request: Request,
+    auth_client: Annotated[AuthClient, Depends(get_auth_client)],
+    session_store: Annotated[SessionStore, Depends(get_session_store)],
+    settings: Annotated[BffSettings, Depends(get_settings)],
+) -> Response:
+    session_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if session_token:
+        end_session(
+            session_token=session_token,
+            session_store=session_store,
+            auth_client=auth_client,
+            lock_ttl_seconds=settings.refresh_lock_ttl_seconds,
+            lock_wait_timeout_seconds=settings.refresh_lock_wait_timeout_seconds,
+        )
+    response = Response(status_code=204)
+    clear_session_cookie(response, secure=settings.cookie_secure)
+    return response

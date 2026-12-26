@@ -10,6 +10,7 @@ from app.bff.auth import (
     SESSION_COOKIE_NAME,
     build_clear_session_cookie_header,
     parse_auth_session,
+    revoke_access_token_in_auth,
 )
 from app.bff.clients import AuthClient, ClientResponse, CoreApiClient, CoreApiError
 from app.bff.dependencies import (
@@ -133,6 +134,7 @@ def renew_session(
         latest = session_store.get_with_raw(session_token)
         if latest is not None:
             return latest
+        revoke_access_token_in_auth(auth_client, refreshed.access_token)
         raise SessionEndedError(cookie_secure=cookie_secure)
     finally:
         try:
