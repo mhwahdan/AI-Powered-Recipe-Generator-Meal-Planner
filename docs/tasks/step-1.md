@@ -25,7 +25,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 - [x] 1.05 Database access and migrations
 - [x] 1.06 Health and config
 - [x] 1.07 Check access tokens
-- [ ] 1.08 The setup command
+- [x] 1.08 The setup command
 - [ ] 1.09 Run Supabase Auth
 
 **BFF**
