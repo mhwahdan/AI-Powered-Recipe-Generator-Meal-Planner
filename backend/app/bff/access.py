@@ -11,6 +11,7 @@ PUBLIC_BFF_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/bff/bootstrap"),
         ("POST", "/bff/auth/register"),
         ("POST", "/bff/auth/login"),
+        ("POST", "/bff/auth/demo"),
         ("POST", "/bff/auth/logout"),
         ("GET", "/bff/docs"),
         ("GET", "/bff/openapi.json"),

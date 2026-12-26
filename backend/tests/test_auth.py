@@ -617,6 +617,8 @@ def _assert_routes_enforce_auth(
                 assert response.status_code == 200, (method, path, response.status_code)
             elif (method, path) == ("POST", "/bff/auth/logout"):
                 assert response.status_code == 204, (method, path, response.status_code)
+            elif (method, path) == ("POST", "/bff/auth/demo"):
+                assert response.status_code == 404, (method, path, response.status_code)
         else:
             assert response.status_code == 401, (method, path, response.status_code)
             _assert_error_not_authenticated(response, require_bearer_header=require_bearer_header)
@@ -767,6 +769,7 @@ def test_every_bff_route_outside_public_list_requires_session(
                 redis_url=test_redis_url,
                 api_url=config_url,
                 auth_url=test_auth_url,
+                demo_account_enabled=False,
             )
         )
 
@@ -775,6 +778,7 @@ def test_every_bff_route_outside_public_list_requires_session(
             ("GET", "/bff/bootstrap"),
             ("POST", "/bff/auth/register"),
             ("POST", "/bff/auth/login"),
+            ("POST", "/bff/auth/demo"),
             ("POST", "/bff/auth/logout"),
             ("GET", "/bff/docs"),
             ("GET", "/bff/openapi.json"),

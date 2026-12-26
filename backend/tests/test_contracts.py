@@ -29,35 +29,12 @@ DEFAULT_EXCLUDED_DOC_PATHS = frozenset(
     }
 )
 
-NOT_BUILT_YET: list[str] = [
-    # BFF (docs/api/bff.openapi.yaml)
-    "bffLoginDemo",
-]
-
 
 def _load_contract(path: Path) -> dict[str, Any]:
     with path.open(encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
     assert isinstance(data, dict), f"Contract {path} must be a YAML mapping"
     return data
-
-
-def _ready_operation_ids(contract: dict[str, Any]) -> set[str]:
-    ids: set[str] = set()
-    paths = contract.get("paths", {})
-    if not isinstance(paths, dict):
-        return ids
-    for path_item in paths.values():
-        if not isinstance(path_item, dict):
-            continue
-        for method, operation in path_item.items():
-            if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
-                continue
-            if operation.get("x-spec-status") == "ready":
-                op_id = operation.get("operationId")
-                if isinstance(op_id, str):
-                    ids.add(op_id)
-    return ids
 
 
 def _resolve_json_pointer(root: dict[str, Any], pointer: str) -> Any:
@@ -555,16 +532,6 @@ def compare_openapi_documents(
 # ---------------------------------------------------------------------------
 
 
-def test_not_built_yet_lists_only_known_ready_operations() -> None:
-    """Ensure NOT_BUILT_YET has no duplicates and only names ready contract operations."""
-    assert len(NOT_BUILT_YET) == len(set(NOT_BUILT_YET)), "Duplicate entries in NOT_BUILT_YET"
-    api_ready = _ready_operation_ids(_load_contract(API_CONTRACT_PATH))
-    bff_ready = _ready_operation_ids(_load_contract(BFF_CONTRACT_PATH))
-    all_ready = api_ready | bff_ready
-    unknown = set(NOT_BUILT_YET) - all_ready
-    assert not unknown, f"NOT_BUILT_YET contains non-ready or unknown operations: {sorted(unknown)}"
-
-
 @pytest.mark.parametrize(
     ("name", "openapi_path", "contract_path", "factory"),
     [
@@ -580,8 +547,6 @@ def test_app_openapi_matches_contract(
 ) -> None:
     """AC-SET-05: compare each running app's OpenAPI document against its contract."""
     contract = _load_contract(contract_path)
-    ready_ids = _ready_operation_ids(contract)
-    contract_not_built_yet = [op_id for op_id in NOT_BUILT_YET if op_id in ready_ids]
 
     client = TestClient(factory())
     response = client.get(openapi_path)
@@ -589,11 +554,7 @@ def test_app_openapi_matches_contract(
     actual = response.json()
     assert isinstance(actual, dict), name
 
-    differences = compare_openapi_documents(
-        contract,
-        actual,
-        not_built_yet=contract_not_built_yet,
-    )
+    differences = compare_openapi_documents(contract, actual)
     assert differences == [], f"{name} contract differences:\n" + "\n".join(differences)
 
 

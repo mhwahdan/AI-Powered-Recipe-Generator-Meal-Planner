@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "session"
 SESSION_COOKIE_PATH = "/bff"
+DEMO_EMAIL = "demo@example.com"
 EMAIL_MAX_LENGTH = 254
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_BYTES = 72
@@ -99,6 +100,30 @@ def build_clear_session_cookie_header(*, secure: bool) -> str:
     return temp.headers["set-cookie"]
 
 
+class DemoAuthError(AppError):
+    """Demo sign-in failure carrying a safe single-line reason for CLI stderr."""
+
+    def __init__(
+        self,
+        *,
+        status_code: int,
+        code: str,
+        message: str,
+        reason: str,
+    ) -> None:
+        super().__init__(status_code=status_code, code=code, message=message)
+        self.reason = reason
+
+
+def email_taken_error() -> AppError:
+    """Return the shared 409 error for an already-registered or reserved email."""
+    return AppError(
+        status_code=409,
+        code="email_taken",
+        message="An account with this email already exists.",
+    )
+
+
 def invalid_credentials_error() -> AppError:
     """Return the shared 401 error for invalid email or password."""
     return AppError(
@@ -132,11 +157,7 @@ def translate_auth_error(response: ClientResponse, *, operation: AuthOperation) 
 
     error_code = _extract_error_code(response.data)
     if error_code in {"user_already_exists", "email_exists"}:
-        return AppError(
-            status_code=409,
-            code="email_taken",
-            message="An account with this email already exists.",
-        )
+        return email_taken_error()
     if error_code == "invalid_credentials":
         return invalid_credentials_error()
     if error_code == "weak_password":
@@ -238,6 +259,21 @@ def parse_auth_session(response: ClientResponse, *, operation: AuthOperation) ->
     )
 
 
+def _signup_in_auth(auth_client: AuthClient, *, email: str, password: str) -> ClientResponse:
+    response = auth_client.post("/signup", json={"email": email, "password": password})
+    if response.status_code == 500:
+        response = auth_client.post("/signup", json={"email": email, "password": password})
+    return response
+
+
+def _login_in_auth(auth_client: AuthClient, *, email: str, password: str) -> ClientResponse:
+    return auth_client.post(
+        "/token",
+        params={"grant_type": "password"},
+        json={"email": email, "password": password},
+    )
+
+
 def register_user(
     auth_client: AuthClient,
     *,
@@ -245,9 +281,10 @@ def register_user(
     password: str,
 ) -> SessionData:
     """Register a user via Supabase Auth (retrying 500 once) and return session data."""
-    response = auth_client.post("/signup", json={"email": email, "password": password})
-    if response.status_code == 500:
-        response = auth_client.post("/signup", json={"email": email, "password": password})
+    normalized = normalize_email(email)
+    if normalized == DEMO_EMAIL:
+        raise email_taken_error()
+    response = _signup_in_auth(auth_client, email=normalized, password=password)
     if not (200 <= response.status_code < 300):
         raise translate_auth_error(response, operation="register")
     return parse_auth_session(response, operation="register")
@@ -260,16 +297,115 @@ def login_user(
     password: str,
 ) -> SessionData:
     """Sign in via Supabase Auth (never retrying) and return session data."""
-    if not is_valid_email(email):
+    normalized = normalize_email(email)
+    if normalized == DEMO_EMAIL or not is_valid_email(normalized):
         raise invalid_credentials_error()
-    response = auth_client.post(
-        "/token",
-        params={"grant_type": "password"},
-        json={"email": email, "password": password},
-    )
+    response = _login_in_auth(auth_client, email=normalized, password=password)
     if not (200 <= response.status_code < 300):
         raise translate_auth_error(response, operation="login")
     return parse_auth_session(response, operation="login")
+
+
+def _validate_demo_password(demo_password: str) -> None:
+    if not demo_password or not demo_password.strip():
+        reason = "DEMO_PASSWORD is missing or blank."
+        logger.error("Demo sign-in failed: %s", reason)
+        raise DemoAuthError(
+            status_code=500,
+            code="internal_error",
+            message="An unexpected error occurred.",
+            reason=reason,
+        )
+    if (
+        len(demo_password) < PASSWORD_MIN_LENGTH
+        or len(demo_password.encode("utf-8")) > PASSWORD_MAX_BYTES
+    ):
+        reason = "DEMO_PASSWORD must be at least 8 characters and at most 72 bytes in UTF-8."
+        logger.error("Demo sign-in failed: %s", reason)
+        raise DemoAuthError(
+            status_code=500,
+            code="internal_error",
+            message="An unexpected error occurred.",
+            reason=reason,
+        )
+
+
+def _translate_demo_auth_error(response: ClientResponse, *, operation: AuthOperation) -> AppError:
+    if response.status_code >= 500:
+        logger.warning("Demo auth %s failed with status %s", operation, response.status_code)
+        return AppError(
+            status_code=503,
+            code="service_unavailable",
+            message="Authentication service is unavailable.",
+        )
+    error_code = _extract_error_code(response.data) or "<missing>"
+    logger.error(
+        "Unexpected demo auth error on %s (status=%s, error_code=%s)",
+        operation,
+        response.status_code,
+        error_code,
+    )
+    return DemoAuthError(
+        status_code=500,
+        code="internal_error",
+        message="An unexpected error occurred.",
+        reason=(
+            f"Unexpected auth response on {operation} "
+            f"(status={response.status_code}, error_code={error_code})."
+        ),
+    )
+
+
+def authenticate_demo_user(
+    auth_client: AuthClient,
+    *,
+    demo_account_enabled: bool,
+    demo_password: str,
+) -> SessionData:
+    """Sign in as the demo user, creating the account once on first use (BFF-13)."""
+    if not demo_account_enabled:
+        raise DemoAuthError(
+            status_code=404,
+            code="demo_disabled",
+            message="Demo account is disabled.",
+            reason="Demo account is disabled.",
+        )
+    _validate_demo_password(demo_password)
+
+    login_response = _login_in_auth(auth_client, email=DEMO_EMAIL, password=demo_password)
+    if 200 <= login_response.status_code < 300:
+        return parse_auth_session(login_response, operation="login")
+    if not (
+        400 <= login_response.status_code < 500
+        and _extract_error_code(login_response.data) == "invalid_credentials"
+    ):
+        raise _translate_demo_auth_error(login_response, operation="login")
+
+    signup_response = _signup_in_auth(auth_client, email=DEMO_EMAIL, password=demo_password)
+    if 200 <= signup_response.status_code < 300:
+        return parse_auth_session(signup_response, operation="register")
+    if not (
+        400 <= signup_response.status_code < 500
+        and _extract_error_code(signup_response.data) in {"user_already_exists", "email_exists"}
+    ):
+        raise _translate_demo_auth_error(signup_response, operation="register")
+
+    retry_login = _login_in_auth(auth_client, email=DEMO_EMAIL, password=demo_password)
+    if 200 <= retry_login.status_code < 300:
+        return parse_auth_session(retry_login, operation="login")
+    if (
+        400 <= retry_login.status_code < 500
+        and _extract_error_code(retry_login.data) == "invalid_credentials"
+    ):
+        reason = f"Demo account {DEMO_EMAIL} exists with a different password than DEMO_PASSWORD."
+        logger.error("Demo sign-in failed: %s", reason)
+        raise DemoAuthError(
+            status_code=500,
+            code="internal_error",
+            message="An unexpected error occurred.",
+            reason=reason,
+        )
+    raise _translate_demo_auth_error(retry_login, operation="login")
 
 
 def revoke_access_token_in_auth(
