@@ -25,7 +25,7 @@ from app.api.auth import (
     PUBLIC_API_ENDPOINTS,
 )
 from app.api.main import create_app
-from app.api.settings import ApiSettings
+from app.api.settings import DEFAULT_JWKS_TIMEOUT_SECONDS, ApiSettings
 from app.db.settings import DatabaseSettings
 from tests.helpers import (
     fake_jwks_server as _fake_jwks_server,
@@ -161,7 +161,7 @@ def _make_settings(
     auth_url: str,
     *,
     database_url: URL | None = None,
-    jwks_timeout_seconds: float = 10.0,
+    jwks_timeout_seconds: float = DEFAULT_JWKS_TIMEOUT_SECONDS,
 ) -> ApiSettings:
     db_url = database_url or URL.create(
         drivername="postgresql+psycopg",
