@@ -1,6 +1,6 @@
 # 0011: CI/CD with GitHub Actions, ending at published images
 
-**Status:** Accepted; the publishing details are Proposed and will be settled in the step 5 spec
+**Status:** Accepted, with the publishing details in the step 5 spec
 
 **Context.** The brief lists a CI/CD pipeline as a bonus and asks for a Docker Compose project. The repository is public on GitHub. No live demo is needed.
 

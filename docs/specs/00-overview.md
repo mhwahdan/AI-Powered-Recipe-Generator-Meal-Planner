@@ -26,7 +26,7 @@ It is an interview task, intended to take about one week. A working demo of the 
 
 **Added by us:** user accounts, a demo account, Supabase Auth to manage them, and a backend-for-frontend (BFF).
 
-**Proposed, if time allows:** real recipes as inspiration, through a small MCP server (step 6, decision 0009).
+**Added last:** real recipes as inspiration, through a small MCP server (step 6, decision 0009).
 
 **Left out:** password reset, email verification, social login, deleting accounts, sharing between users, recipe images, editing saved recipes, shopping lists, nutrition data, and public deployment.
 
@@ -58,7 +58,7 @@ Browser ──> frontend (nginx) ── /bff ──> bff ──┬──> auth (
 | `db` | PostgreSQL 17, with separate schemas and database users for `auth` and our app | 1 |
 | `redis` | Browser sessions from step 1, job queue from step 3 | 1 |
 | `worker` | Runs meal plan jobs | 3 |
-| `recipe-tools` | Optional MCP server that searches TheMealDB. Called by `api` | 6 |
+| `recipe-tools` | MCP server that searches TheMealDB. Called by `api` | 6 |
 
 `bff`, `api` and `worker` use the same image with different commands. A short-lived `setup` container, also from that image, prepares the database and the signing key, and exits before `auth` and `api` start.
 
@@ -81,7 +81,7 @@ Each feature spec adds its operations to the BFF contract.
 ### Technology
 
 - **Accounts:** Supabase Auth, `supabase/gotrue:v2.200.0`. See decision 0012.
-- **Backend:** Python 3.13, FastAPI, httpx2, PyJWT with cryptography, redis-py, import-linter, SQLAlchemy 2 (synchronous) with psycopg 3, Alembic, `uv`, ruff, mypy, pytest
+- **Backend:** Python 3.13, FastAPI, httpx2, PyJWT with cryptography, redis-py, import-linter, google-genai, RQ, mcp, SQLAlchemy 2 (synchronous) with psycopg 3, Alembic, `uv`, ruff, mypy, pytest
 - **Frontend:** Node 24, TypeScript in strict mode, React, Vite, React Router, TanStack Query, `openapi-typescript` with `openapi-fetch`, CSS Modules, ESLint, Prettier, npm
 - **Quality tools:** Playwright, Schemathesis and Gitleaks. See decision 0010.
 - **Development aid, optional:** Graphify, a local map of the code. See decision 0007.
@@ -130,7 +130,7 @@ Accounts belong to Supabase Auth, in the schema `auth`. Tables marked "user" hav
 
 ### Keeping Gemini use low
 
-*Proposed. These become requirements only through the recipes and meal plan specs, and none of them affect step 1.*
+*The step 2, 3 and 5 specs turn these into requirements.*
 
 - **Reuse:** save the full recipe when a planned meal is opened, and cache identical requests in Redis for 24 hours, with a "Generate again" button.
 - **Limit:** a daily limit for each user, lower for the demo account.
@@ -182,8 +182,8 @@ The frontend's API types are generated from the BFF contract. CI regenerates the
 | 2 | Generate, save, view and delete recipes | `02-recipes.md` |
 | 3 | Weekly plans with the queue | `03-meal-plans.md` |
 | 4 | Ratings and stats | `04-ratings-and-stats.md` |
-| 5 | Polish, published images and final README | `05-polish.md`, to be written |
-| 6 | Optional, proposed: recipe search over MCP | `06-recipe-search.md`, to be written |
+| 5 | Polish, published images and final README | `05-polish.md` |
+| 6 | Recipe search over MCP, built before the final polish | `06-recipe-search.md` |
 
 For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. Each task has its own branch and pull request, which the user reviews and merges before the next task starts. A change in behaviour starts with a change to the spec.
 
@@ -205,7 +205,7 @@ CI uses sample mode, so it needs no Gemini key.
 
 ## Delivery
 
-*Built in step 5. The step 5 spec will give the details.*
+*Built in step 5. See `05-polish.md`.*
 
 - After CI passes on `main`, the backend and frontend images are published to GitHub's container registry, tagged with the commit.
 - A version tag such as `v1.0.0` publishes images with that version and creates a GitHub release.
