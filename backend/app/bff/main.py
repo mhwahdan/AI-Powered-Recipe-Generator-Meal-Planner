@@ -6,10 +6,10 @@ from typing import Any
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.bff.access import PUBLIC_BFF_ENDPOINTS, require_session
 from app.bff.auth import SESSION_COOKIE_NAME
 from app.bff.clients import AuthClient, CoreApiClient
 from app.bff.origin import OriginCheckMiddleware
-from app.bff.renewal import PUBLIC_BFF_ENDPOINTS, require_session
 from app.bff.routes import auth_router, system_router
 from app.bff.sessions import SessionStore, SessionStoreError
 from app.bff.settings import BffSettings, get_bff_settings

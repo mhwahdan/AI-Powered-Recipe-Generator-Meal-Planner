@@ -11,9 +11,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.testclient import TestClient
 
+from app.bff.access import require_session
 from app.bff.clients import AuthClient, CoreApiClient, CoreApiError
 from app.bff.main import create_app
-from app.bff.renewal import require_session
 from app.bff.settings import (
     DEFAULT_API_TIMEOUT_SECONDS,
     DEFAULT_AUTH_TIMEOUT_SECONDS,

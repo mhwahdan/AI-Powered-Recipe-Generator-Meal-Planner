@@ -8,6 +8,7 @@ from app.bff.auth import (
     PASSWORD_MAX_BYTES,
     PASSWORD_MIN_LENGTH,
     SESSION_COOKIE_NAME,
+    authenticate_demo_user,
     clear_session_cookie,
     complete_sign_in,
     end_session,
@@ -128,6 +129,42 @@ def bff_login(
         auth_client,
         email=payload.email,
         password=payload.password,
+    )
+    return complete_sign_in(
+        request=request,
+        response=response,
+        session_data=session_data,
+        session_store=session_store,
+        auth_client=auth_client,
+        settings=settings,
+    )
+
+
+@router.post(
+    "/bff/auth/demo",
+    operation_id="bffLoginDemo",
+    summary="Sign in as the demo user",
+    status_code=200,
+    response_model=User,
+    responses={
+        403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
+        404: {
+            "model": Error,
+            "description": "The demo account is turned off (`demo_disabled`)",
+        },
+    },
+)
+def bff_login_demo(
+    request: Request,
+    response: Response,
+    auth_client: Annotated[AuthClient, Depends(get_auth_client)],
+    session_store: Annotated[SessionStore, Depends(get_session_store)],
+    settings: Annotated[BffSettings, Depends(get_settings)],
+) -> User:
+    session_data = authenticate_demo_user(
+        auth_client,
+        demo_account_enabled=settings.demo_account_enabled,
+        demo_password=settings.demo_password,
     )
     return complete_sign_in(
         request=request,
