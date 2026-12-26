@@ -204,7 +204,10 @@ def test_docs_and_openapi_paths(
 
     openapi_response = client.get(f"{prefix}/openapi.json")
     assert openapi_response.status_code == 200, name
-    assert openapi_response.json()["paths"] == {}
+    openapi_paths = openapi_response.json()["paths"]
+    assert isinstance(openapi_paths, dict), name
+    for path in openapi_paths:
+        assert path.startswith(f"{prefix}/"), (name, path)
 
     for default_path in ("/docs", "/openapi.json"):
         response = client.get(default_path)

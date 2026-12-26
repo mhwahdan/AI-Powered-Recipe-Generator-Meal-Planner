@@ -1,4 +1,5 @@
 from app.db.base import APP_SCHEMA, NAMING_CONVENTION, Base
+from app.db.health import DatabaseHealthCheckError, DatabaseHealthProbe
 from app.db.migrations import (
     ALEMBIC_INI_PATH,
     build_alembic_config,
@@ -14,6 +15,8 @@ __all__ = [
     "APP_SCHEMA",
     "NAMING_CONVENTION",
     "Base",
+    "DatabaseHealthCheckError",
+    "DatabaseHealthProbe",
     "DatabaseSettings",
     "build_alembic_config",
     "check_database_migrations",

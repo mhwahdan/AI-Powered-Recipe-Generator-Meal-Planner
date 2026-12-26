@@ -9,18 +9,23 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app.db.base import APP_SCHEMA
-from app.db.migrations import upgrade_database
-from app.db.session import create_db_engine, create_session_factory
-from app.db.settings import normalize_database_url
+from tests import clear_core_api_env
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://postgres:postgres@127.0.0.1:55432/meal_planner_test"
 )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Ensure core API env vars are cleared before any test module imports app code."""
+    _ = config
+    clear_core_api_env()
+
+
 def resolve_test_database_url(raw_url: str | None = None) -> URL:
     """Resolve and validate the dedicated test database URL."""
+    from app.db.settings import normalize_database_url
+
     candidate = (
         raw_url if raw_url is not None else os.environ.get("TEST_DATABASE_URL")
     ) or DEFAULT_TEST_DATABASE_URL
@@ -33,6 +38,8 @@ def resolve_test_database_url(raw_url: str | None = None) -> URL:
 
 
 def _truncate_app_tables(engine: Engine) -> None:
+    from app.db.base import APP_SCHEMA
+
     with engine.begin() as connection:
         table_names = (
             connection.execute(
@@ -62,6 +69,8 @@ def _psycopg_conninfo(url: URL) -> str:
 
 
 def _create_app_schema(database_url: URL) -> None:
+    from app.db.base import APP_SCHEMA
+
     with psycopg.connect(_psycopg_conninfo(database_url), autocommit=True) as conn:
         conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(APP_SCHEMA)))
 
@@ -73,6 +82,9 @@ def test_database_url() -> URL:
 
 @pytest.fixture(scope="session")
 def _session_db_engine(test_database_url: URL) -> Iterator[Engine]:
+    from app.db.migrations import upgrade_database
+    from app.db.session import create_db_engine
+
     _create_app_schema(test_database_url)
     upgrade_database(test_database_url)
     engine = create_db_engine(database_url=test_database_url)
@@ -95,6 +107,8 @@ def db_engine(_session_db_engine: Engine) -> Iterator[Engine]:
 @pytest.fixture()
 def db_session(db_engine: Engine) -> Iterator[Session]:
     """Provide a SQLAlchemy session connected to the cleaned test database."""
+    from app.db.session import create_session_factory
+
     session_factory = create_session_factory(db_engine)
     session = session_factory()
     try:
