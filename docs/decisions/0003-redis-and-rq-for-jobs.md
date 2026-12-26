@@ -1,6 +1,6 @@
 # 0003: Redis and RQ for background jobs
 
-**Status:** Proposed
+**Status:** Accepted, with the details in the step 3 spec
 
 **Context.** Meal plan jobs need a queue, retries and a separate worker process.
 

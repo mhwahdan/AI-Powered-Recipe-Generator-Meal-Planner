@@ -162,8 +162,8 @@ Accounts belong to Supabase Auth, in the schema `auth`. Tables marked "user" hav
 
 The contracts lead, and the code follows: `docs/api/openapi.yaml` for the core API, and `docs/api/bff.openapi.yaml` for the BFF. Each operation has an `x-spec-status`:
 
-- `ready`: its feature spec is written. Implement it when that spec is approved.
-- `draft`: an outline that may change. Don't implement it.
+- `ready`: built, or being built in the current task.
+- `draft`: not built yet. The task that builds an operation changes its status to `ready`, once its feature spec is approved.
 
 A backend contract test compares each running app's OpenAPI document with its file:
 
@@ -179,11 +179,11 @@ The frontend's API types are generated from the BFF contract. CI regenerates the
 | Step | Contents | Spec |
 |---|---|---|
 | 1 | Project setup, CI, database, BFF, login | `01-setup-and-auth.md` |
-| 2 | Generate, save, view and delete recipes | `02-recipes.md`, to be written |
-| 3 | Weekly plans with the queue | `03-meal-plans.md`, to be written |
-| 4 | Ratings and stats | `04-ratings.md`, `05-stats.md`, to be written |
-| 5 | Polish, published images and final README | `06-polish.md`, to be written |
-| 6 | Optional, proposed: recipe search over MCP | `07-recipe-search.md`, to be written |
+| 2 | Generate, save, view and delete recipes | `02-recipes.md` |
+| 3 | Weekly plans with the queue | `03-meal-plans.md` |
+| 4 | Ratings and stats | `04-ratings-and-stats.md` |
+| 5 | Polish, published images and final README | `05-polish.md`, to be written |
+| 6 | Optional, proposed: recipe search over MCP | `06-recipe-search.md`, to be written |
 
 For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. Each task has its own branch and pull request, which the user reviews and merges before the next task starts. A change in behaviour starts with a change to the spec.
 
