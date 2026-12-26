@@ -32,15 +32,18 @@ def _extract_env_example_keys(path: Path) -> set[str]:
     return keys
 
 
-def test_compose_services_have_no_ports_or_container_names() -> None:
+def test_compose_only_frontend_publishes_port_and_no_container_names() -> None:
     compose = _load_compose(COMPOSE_PATH)
     services = compose["services"]
-    for name in ("db", "setup", "auth", "redis", "api", "bff"):
-        assert name in services
-        assert "ports" not in services[name], f"{name} must not publish ports (SET-12)"
-        assert "container_name" not in services[name], (
-            f"{name} must not set container_name (SET-12)"
-        )
+    expected_services = {"db", "setup", "auth", "redis", "api", "bff", "frontend"}
+    assert set(services.keys()) == expected_services
+
+    for name, cfg in services.items():
+        assert "container_name" not in cfg, f"{name} must not set container_name (SET-12)"
+        if name == "frontend":
+            assert cfg["ports"] == ["${APP_PORT:-8080}:80"]
+        else:
+            assert "ports" not in cfg, f"{name} must not publish ports (SET-01, SET-12)"
 
 
 def test_compose_networks_match_set_16() -> None:
@@ -53,7 +56,9 @@ def test_compose_networks_match_set_16() -> None:
         "redis": {"web"},
         "api": {"web", "data"},
         "bff": {"web"},
+        "frontend": {"web"},
     }
+    assert set(compose["services"].keys()) == set(expected.keys())
     for name, expected_nets in expected.items():
         actual_nets = set(compose["services"][name]["networks"])
         assert actual_nets == expected_nets, f"{name} networks mismatch: {actual_nets}"
@@ -76,6 +81,11 @@ def test_compose_start_order_and_redis_persistence_match_set_03() -> None:
     assert bff_deps["auth"]["condition"] == "service_healthy"
     assert bff_deps["api"]["condition"] == "service_healthy"
     assert bff_deps["redis"]["condition"] == "service_healthy"
+
+    frontend_deps = services["frontend"]["depends_on"]
+    assert frontend_deps["bff"]["condition"] == "service_healthy"
+    frontend_hc = " ".join(services["frontend"]["healthcheck"]["test"])
+    assert "127.0.0.1" in frontend_hc
 
 
 def test_compose_secrets_and_env_isolation() -> None:
@@ -101,6 +111,10 @@ def test_compose_secrets_and_env_isolation() -> None:
     assert forbidden_bff_vars.isdisjoint(bff_env.keys())
     bff_volumes = services["bff"].get("volumes", [])
     assert not any("auth_key" in str(v) for v in bff_volumes)
+
+    assert "environment" not in services["frontend"]
+    frontend_volumes = services["frontend"].get("volumes", [])
+    assert not any("auth_key" in str(v) for v in frontend_volumes)
 
 
 def test_env_example_documents_all_compose_variables() -> None:

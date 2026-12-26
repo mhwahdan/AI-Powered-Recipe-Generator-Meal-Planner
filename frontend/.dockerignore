@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+e2e/
+playwright-report/
+test-results/
+blob-report/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
