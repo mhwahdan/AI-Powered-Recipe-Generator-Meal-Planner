@@ -15,6 +15,7 @@ from app.api.routes import recipes_router, system_router
 from app.api.settings import ApiSettings, get_api_settings
 from app.db.health import DatabaseHealthProbe
 from app.shared.errors import register_error_handlers
+from app.shared.logging import configure_app_logging
 
 _BEARER_SECURITY_SCHEME: dict[str, Any] = {
     "type": "http",
@@ -87,4 +88,5 @@ def create_app(
     return app
 
 
+configure_app_logging()
 app = create_app()
