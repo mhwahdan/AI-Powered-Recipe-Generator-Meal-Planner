@@ -51,7 +51,13 @@ from app.bff.settings import DEFAULT_API_TIMEOUT_SECONDS
 from app.db.settings import DatabaseSettings
 from app.recipe_tools.settings import RecipeToolsSettings
 from app.shared.recipe_search import SourceIngredient, SourceRecipe
-from app.shared.schemas import Diet, GenerateMealPlanRequest, GenerateRecipesRequest, Ingredient, RecipeContent
+from app.shared.schemas import (
+    Diet,
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    Ingredient,
+    RecipeContent,
+)
 from tests.bff_contract_check import assert_matches_schema, get_response_schema, load_bff_contract
 from tests.bff_helpers import cookie_headers, make_bff_settings, register_session, stub_core_api
 from tests.helpers import fake_jwks_server, get_closed_local_port, valid_claims
@@ -74,7 +80,9 @@ class _TestKey:
         assert isinstance(raw, dict)
         return {**raw, "kid": self.kid, "alg": "ES256", "use": "sig", "key_ops": ["verify"]}
 
-    def bearer_header(self, user_id: uuid.UUID | None = None, email: str = "chef@example.com") -> dict[str, str]:
+    def bearer_header(
+        self, user_id: uuid.UUID | None = None, email: str = "chef@example.com"
+    ) -> dict[str, str]:
         sub = str(uuid.uuid4() if user_id is None else user_id)
         token = jwt.encode(
             valid_claims(sub=sub, email=email),
@@ -371,6 +379,7 @@ def test_ac_mcp_02_searches_first_two_distinct_concurrently_ranks_caches_and_red
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """AC-MCP-02, MCP-06, MCP-07, MCP-09: real MCP flow, ranking, cache v2, clean logs, no DB."""
+
     # Ensure no DB connection is opened during generate_recipes (including MCP search).
     def _forbid_db(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("Database must not be opened during recipe search or generation.")
@@ -385,7 +394,9 @@ def test_ac_mcp_02_searches_first_two_distinct_concurrently_ranks_caches_and_red
     lookup_ids_seen: list[str] = []
     lock = threading.Lock()
 
-    def _handler(path: str, query: dict[str, list[str]]) -> tuple[int, bytes, dict[str, str], float]:
+    def _handler(
+        path: str, query: dict[str, list[str]]
+    ) -> tuple[int, bytes, dict[str, str], float]:
         val = query.get("i", [""])[0]
         if path.endswith("/filter.php"):
             with lock:
@@ -468,7 +479,7 @@ def test_ac_mcp_02_searches_first_two_distinct_concurrently_ranks_caches_and_red
                 assert sorted(search_ingredients_seen) == ["Chicken", "rice"]
                 assert abs(search_start_times["Chicken"] - search_start_times["rice"]) < 0.2
 
-                # Shared recipes come first (both at best pos=1, deterministic id order: 1002, 1004),
+                # Shared recipes come first (both best pos=1, deterministic id order: 1002, 1004),
                 # then single-search position 0 tie broken by search index (1001 before 2001).
                 expected_ids = ["1002", "1004", "1001"]
                 assert sorted(lookup_ids_seen) == sorted(expected_ids)
@@ -645,7 +656,9 @@ def test_ac_mcp_03_partial_results_kept_when_one_detail_times_out(
     """AC-MCP-03, MCP-06: complete recipes finished before the limit are still used."""
     fake_db = FakeMealDb()
 
-    def _handler(path: str, query: dict[str, list[str]]) -> tuple[int, bytes, dict[str, str], float]:
+    def _handler(
+        path: str, query: dict[str, list[str]]
+    ) -> tuple[int, bytes, dict[str, str], float]:
         val = query.get("i", [""])[0]
         if path.endswith("/filter.php"):
             return json_meal_response(
@@ -665,17 +678,19 @@ def test_ac_mcp_03_partial_results_kept_when_one_detail_times_out(
     fake_db.handler = _handler
     try:
         settings = RecipeToolsSettings(mealdb_api_key=TEST_KEY, mealdb_url=fake_db.url)
-        with running_recipe_tools_server(settings) as mcp_base_url:
-            with caplog.at_level(logging.WARNING):
-                started = time.monotonic()
-                recipes = asyncio.run(
-                    search_inspiration_recipes(
-                        f"{mcp_base_url}/mcp",
-                        ["chicken"],
-                        timeout_seconds=1.2,
-                    )
+        with (
+            running_recipe_tools_server(settings) as mcp_base_url,
+            caplog.at_level(logging.WARNING),
+        ):
+            started = time.monotonic()
+            recipes = asyncio.run(
+                search_inspiration_recipes(
+                    f"{mcp_base_url}/mcp",
+                    ["chicken"],
+                    timeout_seconds=1.2,
                 )
-                elapsed = time.monotonic() - started
+            )
+            elapsed = time.monotonic() - started
     finally:
         fake_db.stop()
 

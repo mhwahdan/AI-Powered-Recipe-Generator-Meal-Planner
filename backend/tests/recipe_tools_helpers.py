@@ -147,5 +147,7 @@ def running_recipe_tools_server(settings: RecipeToolsSettings) -> Iterator[str]:
             thread.join(timeout=10)
 
 
-def json_meal_response(meals: Any, *, status: int = 200) -> tuple[int, bytes, dict[str, str], float]:
+def json_meal_response(
+    meals: Any, *, status: int = 200
+) -> tuple[int, bytes, dict[str, str], float]:
     return (status, json.dumps({"meals": meals}).encode(), {}, 0.0)

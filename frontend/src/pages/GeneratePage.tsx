@@ -2,12 +2,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { getGenerationErrorMessage, isAbortError } from "../api/errors";
-import { type RecipeContent, generateRecipes } from "../api/recipes";
+import { type Inspiration, type RecipeContent, generateRecipes } from "../api/recipes";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { FormMessage } from "../components/FormMessage";
 import { GeneratedRecipeCard } from "../components/GeneratedRecipeCard";
 import { RecipeCriteriaForm } from "../components/RecipeCriteriaForm";
+import { RecipeInspiration } from "../components/RecipeInspiration";
 import { useFormErrors } from "../hooks/useFormErrors";
 import {
   DEFAULT_RECIPE_COUNT,
@@ -19,6 +20,7 @@ import styles from "./GeneratePage.module.css";
 interface GenerationResults {
   batchId: number;
   recipes: RecipeContent[];
+  inspiredBy: Inspiration[];
   criteria: RecipeCriteriaValues;
 }
 
@@ -103,6 +105,7 @@ export function GeneratePage() {
       setResults({
         batchId: batchCounterRef.current,
         recipes: data.recipes,
+        inspiredBy: data.inspired_by,
         criteria: variables.criteria,
       });
       const count = data.recipes.length;
@@ -218,9 +221,14 @@ export function GeneratePage() {
             These recipes are AI-generated. Always check the ingredients if you have food allergies
             or dietary restrictions.
           </p>
+          <RecipeInspiration inspiredBy={results.inspiredBy} headingLevel="h3" />
           <div className={styles.resultsList}>
             {results.recipes.map((recipe, index) => (
-              <GeneratedRecipeCard key={`${results.batchId}-${index}`} recipe={recipe} />
+              <GeneratedRecipeCard
+                key={`${results.batchId}-${index}`}
+                recipe={recipe}
+                inspiredBy={results.inspiredBy}
+              />
             ))}
           </div>
           {regenerateError ? (

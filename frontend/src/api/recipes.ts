@@ -6,6 +6,7 @@ export type Diet = components["schemas"]["Diet"];
 export type GenerateRecipesRequest = components["schemas"]["GenerateRecipesRequest"];
 export type GeneratedRecipes = components["schemas"]["GeneratedRecipes"];
 export type Ingredient = components["schemas"]["Ingredient"];
+export type Inspiration = components["schemas"]["Inspiration"];
 export type Rating = components["schemas"]["Rating"];
 export type RatingInput = components["schemas"]["RatingInput"];
 export type Recipe = components["schemas"]["Recipe"];

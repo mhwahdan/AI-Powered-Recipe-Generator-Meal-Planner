@@ -450,3 +450,124 @@ test("SAVE-02: Generate again keeps results visible and sends original criteria 
   await expect(generateAgainButton).toBeVisible();
   await expect(resultsHeading).toBeVisible();
 });
+
+test("MCP-11: shows inspiration links, attribution, and wraps long titles at 360px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const createdIds: string[] = [];
+  const longTitle = `Superlongunbrokentitle${"x".repeat(120)}`;
+  const htmlTitle = "<img src=x onerror=alert(1)>";
+  const inspiredBy = [
+    {
+      source_id: "52772",
+      title: "Test Chicken Casserole",
+      url: "https://www.themealdb.com/meal/52772",
+    },
+    {
+      source_id: "52773",
+      title: longTitle,
+      url: "https://www.themealdb.com/meal/52773",
+    },
+    {
+      source_id: "52774",
+      title: htmlTitle,
+      url: "https://www.themealdb.com/meal/52774",
+    },
+  ];
+  const recipeTitle = `Inspired Pasta ${Date.now()}`;
+
+  await signInAsDemo(page);
+  try {
+    // Sample mode without inspiration does not show "Inspired by" or TheMealDB attribution.
+    await page.getByLabel("Ingredients").fill("tomato");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Generate recipes", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
+    await expect(page.getByText("Inspired by", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Recipe data: TheMealDB")).toHaveCount(0);
+
+    // Intercept generate to return inspiration links including long and HTML-like titles.
+    await page.route("**/bff/recipes/generate", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recipes: [makeRecipePayload(recipeTitle)],
+          inspired_by: inspiredBy,
+        }),
+      });
+    });
+
+    const mockedGenerate = page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" &&
+        new URL(res.url()).pathname === "/bff/recipes/generate",
+    );
+    await page.getByRole("button", { name: "Generate again", exact: true }).click();
+    expect((await mockedGenerate).status()).toBe(200);
+    await page.unroute("**/bff/recipes/generate");
+
+    await expect(page.getByRole("heading", { name: "Inspired by", level: 3 })).toBeVisible();
+    await expect(page.getByText(/AI-generated/i)).toBeVisible();
+    await expect(page.locator("img")).toHaveCount(0);
+
+    for (const item of inspiredBy) {
+      const link = page.getByRole("link", { name: `${item.title} (opens in a new tab)` });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", item.url);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+
+    const attributionLink = page.getByRole("link", { name: "TheMealDB (opens in a new tab)" });
+    await expect(attributionLink).toBeVisible();
+    await expect(attributionLink).toHaveAttribute("href", "https://www.themealdb.com/");
+    await expect(attributionLink).toHaveAttribute("target", "_blank");
+    await expect(attributionLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    const resultsOverflow = await page.evaluate(
+      "document.documentElement.scrollWidth > document.documentElement.clientWidth",
+    );
+    expect(resultsOverflow).toBe(false);
+
+    // Save sends inspired_by to the real backend and renders it on the recipe detail page.
+    await page.getByRole("button", { name: `Save ${recipeTitle}`, exact: true }).click();
+    const viewSavedLink = page.getByRole("link", { name: "View saved recipe" });
+    await expect(viewSavedLink).toBeVisible();
+    const savedPath = await viewSavedLink.getAttribute("href");
+    expect(savedPath).toMatch(/^\/recipes\/[0-9a-f-]{36}$/i);
+    if (!savedPath) {
+      throw new Error("Expected saved recipe path.");
+    }
+    createdIds.push(savedPath.replace("/recipes/", ""));
+
+    await viewSavedLink.click();
+    await expect(page).toHaveURL(savedPath);
+    await expect(page.getByRole("heading", { name: recipeTitle, level: 1 })).toBeVisible();
+    await expect(page.getByText(/AI-generated/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Inspired by", level: 2 })).toBeVisible();
+    await expect(page.locator("img")).toHaveCount(0);
+
+    for (const item of inspiredBy) {
+      const link = page.getByRole("link", { name: `${item.title} (opens in a new tab)` });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", item.url);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+
+    const detailAttribution = page.getByRole("link", { name: "TheMealDB (opens in a new tab)" });
+    await expect(detailAttribution).toBeVisible();
+    await expect(detailAttribution).toHaveAttribute("href", "https://www.themealdb.com/");
+    await expect(detailAttribution).toHaveAttribute("target", "_blank");
+    await expect(detailAttribution).toHaveAttribute("rel", "noopener noreferrer");
+
+    const detailOverflow = await page.evaluate(
+      "document.documentElement.scrollWidth > document.documentElement.clientWidth",
+    );
+    expect(detailOverflow).toBe(false);
+  } finally {
+    await deleteRecipes(page, createdIds);
+  }
+});
