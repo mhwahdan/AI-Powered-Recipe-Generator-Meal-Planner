@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -99,3 +100,22 @@ class GenerateRecipesRequest(BaseModel):
 
 class GeneratedRecipes(BaseModel):
     recipes: list[RecipeContent]
+
+
+class Rating(BaseModel):
+    stars: Annotated[int, Field(strict=True, ge=1, le=5)]
+    comment: str | None
+    updated_at: datetime
+
+
+class Recipe(RecipeContent):
+    id: UUID
+    rating: Rating | None
+    created_at: datetime
+
+
+class RecipePage(BaseModel):
+    items: list[Recipe]
+    page: int
+    page_size: int
+    total: int
