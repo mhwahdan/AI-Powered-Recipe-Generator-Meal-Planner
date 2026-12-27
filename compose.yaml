@@ -124,6 +124,7 @@ services:
       # Empty by default, which enables sample mode (GEN-06).
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      REDIS_URL: redis://redis:6379/0
     networks:
       - web
       - data
@@ -139,6 +140,33 @@ services:
       timeout: 3s
       retries: 5
       start_period: 15s
+
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.worker"]
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      # Pass parts separately instead of DATABASE_URL so special characters in APP_DB_PASSWORD work.
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-meal_planner}
+      DB_USER: app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-dev-app-db-password}
+      REDIS_URL: redis://redis:6379/0
+      # Empty by default, which enables sample mode (GEN-06).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+    networks:
+      - web
+      - data
 
   bff:
     build:
