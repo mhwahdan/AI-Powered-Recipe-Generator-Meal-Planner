@@ -1,38 +1,72 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+function makeRecipePayload(title: string) {
+  return {
+    title,
+    instructions: "Step one.\nStep two.",
+    ingredients: [{ name: "tomato", quantity: "1" }],
+    dietary_tags: ["vegan"],
+    servings: 2,
+    total_minutes: 10,
+  };
+}
+
+async function signInAsDemo(page: Page) {
+  await page.goto("/");
+  await expect(page).toHaveURL("/login");
+  await page.getByRole("button", { name: "Try the demo account" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+}
+
+async function createRecipe(page: Page, title: string): Promise<string> {
+  const response = await page.request.post("/bff/recipes", {
+    data: makeRecipePayload(title),
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { id: string };
+  expect(body.id).toMatch(/^[0-9a-f-]{36}$/i);
+  return body.id;
+}
+
+async function deleteRecipes(page: Page, ids: readonly string[]) {
+  for (const id of ids) {
+    await page.request.delete(`/bff/recipes/${id}`).catch(() => undefined);
+  }
+}
+
+function recipeLinkById(page: Page, recipeId: string) {
+  return page
+    .getByRole("main")
+    .getByRole("link")
+    .and(page.locator(`a[href="/recipes/${recipeId}"]`));
+}
 
 test("AC-REC-13: generate, save, view, and delete a recipe in sample mode", async ({ page }) => {
-  const demoButton = page.getByRole("button", { name: "Try the demo account" });
-  const generateHeading = page.getByRole("heading", { name: "Generate recipes", level: 1 });
-  const ingredientInput = page.getByLabel("Ingredients");
-  const addButton = page.getByRole("button", { name: "Add" });
-  const generateButton = page.getByRole("button", { name: "Generate recipes" });
-  const resultsHeading = page.getByRole("heading", { name: "Generated recipes", level: 2 });
   const savedRecipesNavLink = page
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Saved recipes" });
   const savedRecipesHeading = page.getByRole("heading", { name: "Saved recipes", level: 1 });
 
-  // Sign in with the demo account.
-  await page.goto("/");
-  await expect(page).toHaveURL("/login");
-  await demoButton.click();
-  await expect(page).toHaveURL("/");
-  await expect(generateHeading).toBeVisible();
+  await signInAsDemo(page);
   await expect(page.getByText(/sample mode/i)).toBeVisible();
 
-  // Add an ingredient and generate recipes.
-  await ingredientInput.fill("tomato");
-  await addButton.click();
+  await page.getByLabel("Ingredients").fill("tomato");
+  await page.getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("button", { name: "Remove tomato" })).toBeVisible();
-  await generateButton.click();
+  await page.getByRole("button", { name: "Generate recipes" }).click();
 
-  await expect(resultsHeading).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
   await expect(page.getByText(/AI-generated/i)).toBeVisible();
 
-  // Save the first generated recipe and record its unique recipe URL.
   const firstRecipeCard = page.getByRole("article").first();
   const recipeTitle = (await firstRecipeCard.getByRole("heading", { level: 3 }).innerText()).trim();
-  await firstRecipeCard.getByRole("button", { name: "Save" }).click();
+  const saveButton = firstRecipeCard.getByRole("button", {
+    name: `Save ${recipeTitle}`,
+    exact: true,
+  });
+  await expect(saveButton).toBeVisible();
+  await saveButton.click();
 
   const viewSavedLink = firstRecipeCard.getByRole("link", { name: "View saved recipe" });
   await expect(viewSavedLink).toBeVisible();
@@ -42,7 +76,6 @@ test("AC-REC-13: generate, save, view, and delete a recipe in sample mode", asyn
     throw new Error("Expected saved recipe link to include a recipe path.");
   }
 
-  // Open the saved recipe from Saved recipes by its unique address (safe on shared demo data).
   await savedRecipesNavLink.click();
   await expect(page).toHaveURL(/\/recipes(\?|$)/);
   await expect(savedRecipesHeading).toBeVisible();
@@ -57,14 +90,12 @@ test("AC-REC-13: generate, save, view, and delete a recipe in sample mode", asyn
   await expect(page).toHaveURL(savedPath);
   await expect(page.getByRole("heading", { name: recipeTitle, level: 1 })).toBeVisible();
 
-  // Delete the recipe through the confirmation dialog.
   await page.getByRole("button", { name: "Delete" }).click();
   const confirmDialog = page.getByRole("dialog", { name: "Delete recipe?" });
   await expect(confirmDialog).toBeVisible();
   await expect(confirmDialog).toContainText(recipeTitle);
   await confirmDialog.getByRole("button", { name: "Delete recipe" }).click();
 
-  // Confirm it is gone immediately and after reload.
   await expect(page).toHaveURL(/\/recipes(\?|$)/);
   await expect(savedRecipesHeading).toBeVisible();
   await expect(savedRecipeLink).toHaveCount(0);
@@ -72,4 +103,189 @@ test("AC-REC-13: generate, save, view, and delete a recipe in sample mode", asyn
   await page.reload();
   await expect(savedRecipesHeading).toBeVisible();
   await expect(savedRecipeLink).toHaveCount(0);
+});
+
+test("REC-20: pagination keeps focus, shows busy state, and guards rapid presses", async ({
+  page,
+}) => {
+  const createdIds: string[] = [];
+  const heading = page.getByRole("heading", { name: "Saved recipes", level: 1 });
+  const nextButton = page.getByRole("button", { name: "Next" });
+  const previousButton = page.getByRole("button", { name: "Previous" });
+
+  await signInAsDemo(page);
+  try {
+    const runTag = Date.now();
+    for (let i = 0; i < 21; i += 1) {
+      createdIds.push(await createRecipe(page, `Pagination Test ${runTag}-${i + 1}`));
+    }
+
+    await page.goto("/recipes");
+    await expect(heading).toBeVisible();
+
+    const pageInfoText = await page.getByText(/^Page 1 of \d+$/).innerText();
+    const match = /^Page 1 of (\d+)$/.exec(pageInfoText);
+    const totalPages = match ? Number.parseInt(match[1] ?? "0", 10) : 0;
+    expect(totalPages).toBeGreaterThanOrEqual(2);
+
+    let markStarted!: () => void;
+    let releasePageTwo!: () => void;
+    const pageTwoStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const pageTwoRelease = new Promise<void>((resolve) => {
+      releasePageTwo = resolve;
+    });
+
+    const pageTwoPattern = "**/bff/recipes*";
+    await page.route(pageTwoPattern, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get("page") === "2") {
+        markStarted();
+        await pageTwoRelease;
+      }
+      await route.continue();
+    });
+
+    await nextButton.focus();
+    await page.keyboard.press("Enter");
+    await pageTwoStarted;
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText(`Page 1 of ${totalPages}`, { exact: true })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+    await expect(nextButton).toBeFocused();
+
+    releasePageTwo();
+    await expect(page).toHaveURL(/\/recipes\?page=2$/);
+    await expect(page.getByText(`Page 2 of ${totalPages}`, { exact: true })).toBeVisible();
+    await expect(heading).toBeFocused();
+    await page.unroute(pageTwoPattern);
+
+    if (totalPages > 2) {
+      await page.goto(`/recipes?page=${totalPages - 1}`);
+      await expect(
+        page.getByText(`Page ${totalPages - 1} of ${totalPages}`, { exact: true }),
+      ).toBeVisible();
+      await nextButton.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+    }
+
+    await expect(page).toHaveURL(new RegExp(`/recipes\\?page=${totalPages}$`));
+    await expect(
+      page.getByText(`Page ${totalPages} of ${totalPages}`, { exact: true }),
+    ).toBeVisible();
+    await expect(nextButton).toBeDisabled();
+    await expect(heading).toBeFocused();
+
+    await previousButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(`Page ${totalPages - 1} of ${totalPages}`, { exact: true }),
+    ).toBeVisible();
+    await expect(heading).toBeFocused();
+  } finally {
+    await deleteRecipes(page, createdIds);
+  }
+});
+
+test("REC-21: delayed delete after leaving the recipe page clears cache without redirect", async ({
+  page,
+}) => {
+  const createdIds: string[] = [];
+  await signInAsDemo(page);
+
+  try {
+    const title = `Delayed Delete ${Date.now()}`;
+    const recipeId = await createRecipe(page, title);
+    createdIds.push(recipeId);
+
+    const savedRecipesNav = page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Saved recipes" });
+    const generateNav = page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Generate" });
+
+    await page.goto("/recipes");
+    const targetLink = recipeLinkById(page, recipeId);
+    await expect(targetLink).toBeVisible();
+    await targetLink.click();
+
+    await expect(page).toHaveURL(`/recipes/${recipeId}`);
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+
+    let deleteAttempts = 0;
+    let markDeleteStarted!: () => void;
+    let releaseDelete!: () => void;
+    const deleteStarted = new Promise<void>((resolve) => {
+      markDeleteStarted = resolve;
+    });
+    const deleteRelease = new Promise<void>((resolve) => {
+      releaseDelete = resolve;
+    });
+
+    await page.route(`**/bff/recipes/${recipeId}`, async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleteAttempts += 1;
+        if (deleteAttempts === 1) {
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({
+              code: "service_unavailable",
+              message: "The service is temporarily unavailable. Please try again.",
+              fields: [],
+            }),
+          });
+          return;
+        }
+        markDeleteStarted();
+        await deleteRelease;
+      }
+      await route.continue();
+    });
+
+    const deleteButton = page.getByRole("button", { name: "Delete" });
+    const confirmDialog = page.getByRole("dialog", { name: "Delete recipe?" });
+
+    // Failed DELETE focuses the dialog error message; Escape closes and returns focus.
+    await deleteButton.click();
+    await confirmDialog.getByRole("button", { name: "Delete recipe" }).click();
+    const deleteErrorAlert = confirmDialog.getByRole("alert");
+    await expect(deleteErrorAlert).toBeVisible();
+    await expect(deleteErrorAlert).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirmDialog).toBeHidden();
+    await expect(deleteButton).toBeFocused();
+
+    // Delayed DELETE after leaving the page clears cache without pulling user back.
+    await deleteButton.click();
+    await confirmDialog.getByRole("button", { name: "Delete recipe" }).click();
+    await deleteStarted;
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/recipes(\?|$)/);
+    await generateNav.click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+
+    const deleteDone = page.waitForResponse(
+      (res) =>
+        res.request().method() === "DELETE" && res.url().endsWith(`/bff/recipes/${recipeId}`),
+    );
+    releaseDelete();
+    const deleteResponse = await deleteDone;
+    expect(deleteResponse.status()).toBe(204);
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+
+    await savedRecipesNav.click();
+    await expect(page).toHaveURL(/\/recipes(\?|$)/);
+    await expect(recipeLinkById(page, recipeId)).toHaveCount(0);
+  } finally {
+    await deleteRecipes(page, createdIds);
+  }
 });
