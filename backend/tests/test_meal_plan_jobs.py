@@ -1,7 +1,9 @@
 import ast
 import json
 import logging
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -1180,12 +1182,51 @@ def test_real_rq_worker_end_to_end_and_redis_key_privacy(
                 assert str(j_a) in queued_dump
                 assert user_secret not in queued_dump
 
-                def _run_burst() -> None:
-                    worker = create_worker(test_redis_url)
-                    worker.work(burst=True, logging_level="INFO")
+                worker_cmd = [
+                    sys.executable,
+                    "-c",
+                    "from app.worker.runner import run_worker; run_worker(burst=True)",
+                ]
+                backend_dir = Path(__file__).resolve().parents[1]
+                worker_env = os.environ.copy()
+                procs = [
+                    subprocess.Popen(
+                        worker_cmd,
+                        cwd=backend_dir,
+                        env=worker_env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    for _ in range(2)
+                ]
+                outputs: list[tuple[int | None, str, str]] = []
+                deadline = time.monotonic() + 30.0
+                try:
+                    for proc in procs:
+                        stdout, stderr = proc.communicate(
+                            timeout=max(0.1, deadline - time.monotonic())
+                        )
+                        outputs.append((proc.returncode, stdout, stderr))
+                finally:
+                    for proc in procs:
+                        if proc.poll() is None:
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=5.0)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait(timeout=5.0)
+                        for stream in (proc.stdout, proc.stderr):
+                            if stream is not None:
+                                with suppress(OSError):
+                                    stream.close()
 
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    list(pool.map(lambda _: _run_burst(), range(2)))
+                for idx, (returncode, stdout, stderr) in enumerate(outputs, start=1):
+                    assert returncode == 0, (
+                        f"worker {idx} exited with {returncode}\n"
+                        f"stdout:\n{stdout}\nstderr:\n{stderr}"
+                    )
 
                 done_a = client.get(f"/api/jobs/{j_a}", headers=headers_a).json()
                 done_b = client.get(f"/api/jobs/{j_b}", headers=headers_b).json()
