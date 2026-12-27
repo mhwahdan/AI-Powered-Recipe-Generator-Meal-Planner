@@ -1,0 +1,247 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+
+import { getErrorMessage, isNotFoundError } from "../api/errors";
+import {
+  deleteMealPlan,
+  getMealPlanWeek,
+  mealPlanDetailQueryKey,
+  mealPlansKeyPrefix,
+} from "../api/mealPlans";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FormMessage } from "../components/FormMessage";
+import { PlannedMealCard } from "../components/PlannedMealCard";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { formatDietLabel, formatServings, formatShortDate, isValidUuid } from "../recipes/format";
+import styles from "./MealPlanDetailPage.module.css";
+
+function getReturnListPath(state: unknown): string {
+  if (typeof state === "object" && state !== null && "from" in state) {
+    const candidate = (state as { from?: unknown }).from;
+    if (
+      typeof candidate === "string" &&
+      (candidate === "/meal-plans" || candidate.startsWith("/meal-plans?"))
+    ) {
+      return candidate;
+    }
+  }
+  return "/meal-plans";
+}
+
+function MealPlanNotFoundCard({ backTo }: { backTo: string }) {
+  return (
+    <Card title="Meal plan not found">
+      <p>We couldn&apos;t find this meal plan. It may have been deleted or doesn&apos;t exist.</p>
+      <p>
+        <Link to={backTo}>Back to meal plans</Link>
+      </p>
+    </Card>
+  );
+}
+
+export function MealPlanDetailPage() {
+  const { planId = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const returnTo = getReturnListPath(location.state);
+  const isValidId = isValidUuid(planId);
+  const [isDeleted, setIsDeleted] = useState(false);
+
+  const mountedRef = useRef(true);
+  const dialog = useConfirmDialog();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const {
+    data: plan,
+    isPending,
+    isError,
+    error,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: mealPlanDetailQueryKey(planId),
+    queryFn: ({ signal }) => getMealPlanWeek(planId, signal),
+    enabled: isValidId && !isDeleted,
+  });
+
+  const isNotFound = !isValidId || (isError && isNotFoundError(error));
+
+  useEffect(() => {
+    document.title = isNotFound
+      ? "Meal plan not found - Meal Planner"
+      : plan
+        ? `${plan.title} - Meal Planner`
+        : "Meal plan - Meal Planner";
+  }, [isNotFound, plan]);
+
+  function finishDeleteAndLeave() {
+    void queryClient.cancelQueries({ queryKey: mealPlansKeyPrefix });
+    queryClient.removeQueries({ queryKey: mealPlansKeyPrefix });
+    if (!mountedRef.current) return;
+    setIsDeleted(true);
+    dialog.completeConfirm();
+    void navigate(returnTo, { replace: true });
+  }
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteMealPlan,
+    onSuccess: finishDeleteAndLeave,
+    onError(err) {
+      if (isNotFoundError(err)) {
+        finishDeleteAndLeave();
+        return;
+      }
+      if (mountedRef.current) dialog.failConfirm(getErrorMessage(err));
+    },
+  });
+
+  function handleConfirmDelete() {
+    if (plan && !deleteMutation.isPending && dialog.beginConfirm()) {
+      deleteMutation.mutate(plan.id);
+    }
+  }
+
+  if (isNotFound) {
+    return <MealPlanNotFoundCard backTo={returnTo} />;
+  }
+
+  if (isPending || isDeleted) {
+    return (
+      <Card title="Meal plan">
+        <p className={styles.loading} role="status" aria-live="polite">
+          <span className={styles.spinner} aria-hidden="true" />
+          <span>Loading meal plan...</span>
+        </p>
+      </Card>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card title="Meal plan">
+        <div className={styles.errorState}>
+          <FormMessage variant="error">{getErrorMessage(error)}</FormMessage>
+          <div className={styles.actions}>
+            <Button
+              type="button"
+              variant="primary"
+              fullWidth={false}
+              loading={isFetching}
+              loadingLabel="Retrying..."
+              onClick={() => void refetch()}
+            >
+              Try again
+            </Button>
+            <Link to={returnTo} className={styles.backLink}>
+              Back to meal plans
+            </Link>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
+  const dateLabel = formatShortDate(plan.created_at);
+  const isDeleting = deleteMutation.isPending;
+
+  return (
+    <div className={styles.page}>
+      <Card title={plan.title}>
+        <div className={styles.meta}>
+          <span>{formatServings(plan.servings)}</span>
+          {dateLabel ? <span>Created {dateLabel}</span> : null}
+        </div>
+
+        {plan.dietary_preferences.length > 0 ? (
+          <ul className={styles.tags} aria-label="Dietary preferences">
+            {plan.dietary_preferences.map((diet) => (
+              <li key={diet} className={styles.tag}>
+                {formatDietLabel(diet)}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <p className={styles.allergyNote} role="note">
+          These meals are AI-generated. Always check ingredients if you have food allergies or
+          dietary restrictions.
+        </p>
+
+        <div className={styles.actions}>
+          <Button
+            type="button"
+            variant="danger"
+            fullWidth={false}
+            buttonRef={dialog.triggerButtonRef}
+            disabled={isDeleting}
+            onClick={dialog.open}
+          >
+            Delete plan
+          </Button>
+          <Link to={returnTo} className={styles.backLink}>
+            Back to meal plans
+          </Link>
+        </div>
+      </Card>
+
+      <div className={styles.week}>
+        <div className={styles.columnHeaders} aria-hidden="true">
+          <span>Day</span>
+          <span>Breakfast</span>
+          <span>Lunch</span>
+          <span>Dinner</span>
+        </div>
+
+        {plan.days.map((day) => (
+          <section
+            key={day.day}
+            className={styles.dayRow}
+            aria-labelledby={`meal-plan-day-${day.day}`}
+          >
+            <h2 id={`meal-plan-day-${day.day}`} className={styles.dayHeading}>
+              Day {day.day}
+            </h2>
+            <div className={styles.dayMeals}>
+              <PlannedMealCard
+                planId={plan.id}
+                day={day.day}
+                slot="breakfast"
+                meal={day.breakfast}
+              />
+              <PlannedMealCard planId={plan.id} day={day.day} slot="lunch" meal={day.lunch} />
+              <PlannedMealCard planId={plan.id} day={day.day} slot="dinner" meal={day.dinner} />
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <ConfirmDialog
+        dialogRef={dialog.dialogRef}
+        cancelButtonRef={dialog.cancelButtonRef}
+        titleId="delete-meal-plan-dialog-title"
+        title="Delete meal plan?"
+        message={`Delete "${plan.title}"? Saved recipes linked to this plan will stay in your saved recipes.`}
+        confirmLabel="Delete plan"
+        loadingLabel="Deleting..."
+        isBusy={isDeleting}
+        error={dialog.error}
+        errorRef={dialog.errorRef}
+        onConfirm={handleConfirmDelete}
+        onRequestClose={dialog.close}
+        onCancel={dialog.handleCancel}
+        onClose={dialog.handleClose}
+      />
+    </div>
+  );
+}

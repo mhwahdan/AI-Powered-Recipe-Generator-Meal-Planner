@@ -1,20 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type SyntheticEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { ApiError, getErrorMessage } from "../api/errors";
+import { getErrorMessage, isNotFoundError, isRecipeInUseError } from "../api/errors";
 import { deleteRecipe, getRecipe, recipeDetailQueryKey, recipesKeyPrefix } from "../api/recipes";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FormMessage } from "../components/FormMessage";
 import { RecipeDetails } from "../components/RecipeDetails";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { isValidUuid } from "../recipes/format";
 import styles from "./RecipeDetailPage.module.css";
-
-function isRecipeNotFoundError(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === "not_found" || error.status === 404);
-}
 
 function getReturnListPath(state: unknown): string {
   if (typeof state === "object" && state !== null && "from" in state) {
@@ -48,18 +45,10 @@ export function RecipeDetailPage() {
 
   const returnTo = getReturnListPath(location.state);
   const isValidId = isValidUuid(recipeId);
-
   const [isDeleted, setIsDeleted] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteErrorFocusCount, setDeleteErrorFocusCount] = useState(0);
 
   const mountedRef = useRef(true);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
-  const deleteErrorRef = useRef<HTMLDivElement>(null);
-  const deletingRef = useRef(false);
-  const completedDeleteRef = useRef(false);
+  const dialog = useConfirmDialog();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -67,12 +56,6 @@ export function RecipeDetailPage() {
       mountedRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (deleteErrorFocusCount > 0) {
-      deleteErrorRef.current?.focus();
-    }
-  }, [deleteErrorFocusCount]);
 
   const {
     data: recipe,
@@ -87,7 +70,7 @@ export function RecipeDetailPage() {
     enabled: isValidId && !isDeleted,
   });
 
-  const isNotFound = !isValidId || (isError && isRecipeNotFoundError(error));
+  const isNotFound = !isValidId || (isError && isNotFoundError(error));
 
   useEffect(() => {
     if (isNotFound) {
@@ -100,15 +83,13 @@ export function RecipeDetailPage() {
   }, [isNotFound, recipe]);
 
   function finishDeleteAndLeave() {
-    completedDeleteRef.current = true;
-    deletingRef.current = false;
     void queryClient.cancelQueries({ queryKey: recipesKeyPrefix });
     queryClient.removeQueries({ queryKey: recipesKeyPrefix });
     if (!mountedRef.current) {
       return;
     }
     setIsDeleted(true);
-    dialogRef.current?.close();
+    dialog.completeConfirm();
     void navigate(returnTo, { replace: true });
   }
 
@@ -118,51 +99,30 @@ export function RecipeDetailPage() {
       finishDeleteAndLeave();
     },
     onError(err) {
-      deletingRef.current = false;
-      if (isRecipeNotFoundError(err)) {
+      if (isNotFoundError(err)) {
         finishDeleteAndLeave();
         return;
       }
       if (!mountedRef.current) {
         return;
       }
-      setDeleteError(getErrorMessage(err));
-      setDeleteErrorFocusCount((count) => count + 1);
+      if (isRecipeInUseError(err)) {
+        dialog.failConfirm(
+          <span>
+            A meal plan uses this recipe. Open the plan and choose &ldquo;Remove from plan&rdquo;
+            there, then try deleting it again. <Link to="/meal-plans">Open meal plans</Link>
+          </span>,
+        );
+        return;
+      }
+      dialog.failConfirm(getErrorMessage(err));
     },
   });
 
-  function openDeleteDialog() {
-    setDeleteError(null);
-    dialogRef.current?.showModal();
-    cancelButtonRef.current?.focus();
-  }
-
-  function closeDeleteDialog() {
-    if (deletingRef.current || deleteMutation.isPending) {
-      return;
-    }
-    dialogRef.current?.close();
-  }
-
-  function handleDialogCancel(event: SyntheticEvent<HTMLDialogElement>) {
-    if (deletingRef.current || deleteMutation.isPending) {
-      event.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    setDeleteError(null);
-    if (!completedDeleteRef.current) {
-      deleteButtonRef.current?.focus();
-    }
-  }
-
   function handleConfirmDelete() {
-    if (deletingRef.current || deleteMutation.isPending || !recipe) {
+    if (!recipe || deleteMutation.isPending || !dialog.beginConfirm()) {
       return;
     }
-    deletingRef.current = true;
-    setDeleteError(null);
     deleteMutation.mutate(recipe.id);
   }
 
@@ -218,9 +178,9 @@ export function RecipeDetailPage() {
             type="button"
             variant="danger"
             fullWidth={false}
-            buttonRef={deleteButtonRef}
+            buttonRef={dialog.triggerButtonRef}
             disabled={isDeleting}
-            onClick={openDeleteDialog}
+            onClick={dialog.open}
           >
             Delete
           </Button>
@@ -231,20 +191,20 @@ export function RecipeDetailPage() {
       </div>
 
       <ConfirmDialog
-        dialogRef={dialogRef}
-        cancelButtonRef={cancelButtonRef}
+        dialogRef={dialog.dialogRef}
+        cancelButtonRef={dialog.cancelButtonRef}
         titleId="delete-recipe-dialog-title"
         title="Delete recipe?"
         message={`Delete "${recipe.title}"? This can't be undone.`}
         confirmLabel="Delete recipe"
         loadingLabel="Deleting..."
         isBusy={isDeleting}
-        error={deleteError}
-        errorRef={deleteErrorRef}
+        error={dialog.error}
+        errorRef={dialog.errorRef}
         onConfirm={handleConfirmDelete}
-        onRequestClose={closeDeleteDialog}
-        onCancel={handleDialogCancel}
-        onClose={handleDialogClose}
+        onRequestClose={dialog.close}
+        onCancel={dialog.handleCancel}
+        onClose={dialog.handleClose}
       />
     </Card>
   );
