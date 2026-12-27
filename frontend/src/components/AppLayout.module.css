@@ -149,6 +149,8 @@
   .nav {
     margin-right: auto;
     flex-wrap: nowrap;
+    flex-shrink: 0;
+    min-width: auto;
   }
 
   .account {

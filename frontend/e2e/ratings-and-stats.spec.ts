@@ -192,3 +192,32 @@ test("RATE-05, STAT-02, STAT-03: 360px layout fits with 100-char ingredient and 
     await deleteRecipes(page, createdIds);
   }
 });
+
+test("STAT-03: header links are clickable without horizontal overflow at 920px and 1280px with a long email", async ({
+  page,
+}) => {
+  await registerFreshAccount(page);
+  const mainNav = page.getByRole("navigation", { name: "Main" });
+
+  for (const width of [920, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+
+    const targets: { link: string; url: RegExp; heading: string }[] = [
+      { link: "Saved recipes", url: /\/recipes(\?|$)/, heading: "Saved recipes" },
+      { link: "Meal plans", url: /\/meal-plans(\?|$)/, heading: "Meal plans" },
+      { link: "Stats", url: /\/stats$/, heading: "Stats" },
+      { link: "Generate", url: /\/$/, heading: "Generate recipes" },
+    ];
+
+    for (const target of targets) {
+      await mainNav.getByRole("link", { name: target.link, exact: true }).click();
+      await expect(page).toHaveURL(target.url);
+      await expect(page.getByRole("heading", { name: target.heading, level: 1 })).toBeVisible();
+
+      const hasOverflow = await page.evaluate(
+        "document.documentElement.scrollWidth > document.documentElement.clientWidth",
+      );
+      expect(hasOverflow).toBe(false);
+    }
+  }
+});
