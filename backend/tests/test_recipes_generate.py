@@ -426,3 +426,257 @@ def test_generate_recipes_endpoint_returns_null_quantity() -> None:
     recipe = response.json()["recipes"][0]
     assert recipe["ingredients"][1] == {"name": "salt", "quantity": None}
     assert recipe["total_minutes"] is None
+
+
+@pytest.mark.parametrize(
+    "raw_json", [b'{"ingredients": ["\\ud800"]}', b'{"ingredients": ["\\udfff"]}']
+)
+def test_generate_recipes_rejects_lone_surrogate_with_valid_json_422(raw_json: bytes) -> None:
+    """REC-14: lone surrogates return 422 validation_error as valid UTF-8 JSON."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers={**key.bearer_header(), "Content-Type": "application/json"},
+                content=raw_json,
+            )
+
+    decoded = response.content.decode("utf-8")
+    parsed = json.loads(decoded)
+    assert response.status_code == 422
+    assert parsed["code"] == "validation_error"
+    assert any(entry["field"] == "ingredients.0" for entry in parsed["fields"])
+
+
+@pytest.mark.parametrize("bad_text", ["\ud800", "\udfff", "tomato\ud83d"])
+def test_all_recipe_text_fields_reject_lone_surrogates(bad_text: str) -> None:
+    """REC-14: every text field in shared recipe shapes rejects lone surrogates."""
+    with pytest.raises(ValidationError):
+        GenerateRecipesRequest.model_validate({"ingredients": [bad_text]})
+    with pytest.raises(ValidationError):
+        Ingredient.model_validate({"name": bad_text, "quantity": "1"})
+    with pytest.raises(ValidationError):
+        Ingredient.model_validate({"name": "tomato", "quantity": bad_text})
+    with pytest.raises(ValidationError):
+        RecipeContent.model_validate(
+            {
+                "title": bad_text,
+                "instructions": "Cook.",
+                "ingredients": [{"name": "tomato", "quantity": "1"}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": 10,
+            }
+        )
+    with pytest.raises(ValidationError):
+        RecipeContent.model_validate(
+            {
+                "title": "Soup",
+                "instructions": bad_text,
+                "ingredients": [{"name": "tomato", "quantity": "1"}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": 10,
+            }
+        )
+
+
+@pytest.mark.parametrize("text", ["🍅", "é", "crème brûlée", "طماطم وجبن وخبز"])
+def test_valid_unicode_text_is_allowed(text: str) -> None:
+    """REC-14: emojis, accented letters, and Arabic text stay allowed."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": [text]},
+            )
+
+    assert response.status_code == 200
+    recipe = RecipeContent.model_validate(
+        {
+            "title": text,
+            "instructions": text,
+            "ingredients": [{"name": text, "quantity": text}],
+            "dietary_tags": [],
+            "servings": 2,
+            "total_minutes": 10,
+        }
+    )
+    assert recipe.title == text
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_field", "expected_message"),
+    [
+        ({"ingredients": ["  "]}, "ingredients.0", "Must have at least 1 character."),
+        ({"ingredients": ["a" * 61]}, "ingredients.0", "Must have at most 60 characters."),
+        (
+            {"ingredients": [f"i{n}" for n in range(31)]},
+            "ingredients",
+            "Must have at most 30 items.",
+        ),
+    ],
+)
+def test_generate_recipes_length_messages_distinguish_characters_and_items(
+    payload: dict[str, Any],
+    expected_field: str,
+    expected_message: str,
+) -> None:
+    """GEN-04, REC-14: text length errors say character(s); list errors say item(s)."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json=payload,
+            )
+
+    body = _assert_error(response, status_code=422, code="validation_error")
+    by_field = {entry["field"]: entry["message"] for entry in body["fields"]}
+    assert by_field[expected_field] == expected_message
+
+
+@pytest.mark.parametrize(
+    ("recipe_payload", "expected_field", "expected_message"),
+    [
+        (
+            {
+                "title": "  ",
+                "instructions": "Cook.",
+                "ingredients": [{"name": "salt", "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "title",
+            "Must have at least 1 character.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "  ",
+                "ingredients": [{"name": "salt", "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "instructions",
+            "Must have at least 1 character.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "Cook.",
+                "ingredients": [{"name": "  ", "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "ingredients.0.name",
+            "Must have at least 1 character.",
+        ),
+        (
+            {
+                "title": "a" * 201,
+                "instructions": "Cook.",
+                "ingredients": [{"name": "salt", "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "title",
+            "Must have at most 200 characters.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "a" * 10001,
+                "ingredients": [{"name": "salt", "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "instructions",
+            "Must have at most 10000 characters.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "Cook.",
+                "ingredients": [{"name": "a" * 101, "quantity": None}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "ingredients.0.name",
+            "Must have at most 100 characters.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "Cook.",
+                "ingredients": [{"name": "salt", "quantity": "a" * 61}],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "ingredients.0.quantity",
+            "Must have at most 60 characters.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "Cook.",
+                "ingredients": [],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "ingredients",
+            "Must have at least 1 item.",
+        ),
+        (
+            {
+                "title": "Soup",
+                "instructions": "Cook.",
+                "ingredients": [{"name": f"i{n}", "quantity": None} for n in range(51)],
+                "dietary_tags": [],
+                "servings": 2,
+                "total_minutes": None,
+            },
+            "ingredients",
+            "Must have at most 50 items.",
+        ),
+    ],
+)
+def test_recipe_content_length_messages_distinguish_characters_and_items(
+    recipe_payload: dict[str, Any],
+    expected_field: str,
+    expected_message: str,
+) -> None:
+    """GEN-04, REC-14: RecipeContent text errors say character(s); list errors say item(s)."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+
+        @app.post("/api/__test-recipe-content")
+        def check_content(content: RecipeContent) -> dict[str, str]:
+            return {"title": content.title}
+
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/__test-recipe-content",
+                headers=key.bearer_header(),
+                json=recipe_payload,
+            )
+
+    body = _assert_error(response, status_code=422, code="validation_error")
+    by_field = {entry["field"]: entry["message"] for entry in body["fields"]}
+    assert by_field[expected_field] == expected_message

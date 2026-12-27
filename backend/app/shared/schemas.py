@@ -39,6 +39,10 @@ def _clean_text(value: object) -> object:
         return value
     if "\x00" in value:
         raise ValueError("Text must not contain null characters.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("Text must be valid UTF-8.") from None
     return value.strip()
 
 

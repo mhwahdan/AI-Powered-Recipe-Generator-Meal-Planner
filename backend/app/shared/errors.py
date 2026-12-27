@@ -138,6 +138,12 @@ def _plural(count: int, singular: str, plural: str) -> str:
     return singular if count == 1 else plural
 
 
+def _length_unit(err: Mapping[str, Any], count: int) -> str:
+    if isinstance(err.get("input"), str):
+        return _plural(count, "character", "characters")
+    return _plural(count, "item", "items")
+
+
 def _format_value_error_message(raw_message: Any) -> str:
     if raw_message is None:
         return "Invalid value."
@@ -169,12 +175,12 @@ def _format_validation_error(err: Mapping[str, Any]) -> str:
     if error_type == "too_short":
         min_length = _get_int(ctx, "min_length")
         if min_length is not None and min_length >= 0:
-            return f"Must have at least {min_length} {_plural(min_length, 'item', 'items')}."
+            return f"Must have at least {min_length} {_length_unit(err, min_length)}."
         return "Invalid value."
     if error_type == "too_long":
         max_length = _get_int(ctx, "max_length")
         if max_length is not None and max_length >= 0:
-            return f"Must have at most {max_length} {_plural(max_length, 'item', 'items')}."
+            return f"Must have at most {max_length} {_length_unit(err, max_length)}."
         return "Invalid value."
     if error_type == "greater_than_equal":
         ge = _get_number(ctx, "ge")
