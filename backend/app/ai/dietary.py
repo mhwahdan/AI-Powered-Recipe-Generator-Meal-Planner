@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from app.ai.dietary_words import (
     FORBIDDEN_WORDS,
+    SAFE_BRACKET_NOTES,
     SAFE_PHRASES,
     SAFE_PREFIX_STOP_WORDS,
     SAFE_PREFIXES,
@@ -11,13 +12,22 @@ from app.ai.dietary_words import (
 from app.shared.schemas import Diet, RecipeContent
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_FOOD_SPLIT_RE = re.compile(r"[,;/&+|\r\n]+")
+_WORD_PART = r"[a-z0-9]+(?:['’][a-z0-9]*)*"
+_PLAIN_WORD = rf"{_WORD_PART}(?:-{_WORD_PART})*"
+_PLAIN_FOOD_RE = re.compile(rf"^{_PLAIN_WORD}(?: +{_PLAIN_WORD})*$", re.IGNORECASE)
+_TRAILING_BRACKET_RE = re.compile(r"^ *(.+?) *\(([^()]+)\) *$")
+
+
+def _fold_ascii(text: str) -> str:
+    """Decompose accents and drop combining marks."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def normalize_tokens(text: str) -> list[str]:
     """Lowercase, strip simple accents, and split into alphanumeric word tokens."""
-    decomposed = unicodedata.normalize("NFKD", text)
-    ascii_folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    cleaned = _NON_ALNUM_RE.sub(" ", ascii_folded.lower()).strip()
+    cleaned = _NON_ALNUM_RE.sub(" ", _fold_ascii(text).lower()).strip()
     return cleaned.split() if cleaned else []
 
 
@@ -101,19 +111,49 @@ def _mask_safe_prefixes(tokens: list[str | None], diet: Diet) -> None:
                 tokens[end:span_end] = food_span
 
 
+def _bracket_note_words(note: str, diet: Diet) -> tuple[str, ...] | None:
+    normalized = " ".join(normalize_tokens(note))
+    if normalized not in SAFE_BRACKET_NOTES:
+        return None
+    for prefix, diets, words in SAFE_PREFIXES:
+        if " ".join(normalize_tokens(prefix)) == normalized and diet in diets:
+            return words
+    return None
+
+
+def _mask_part(folded_part: str, diet: Diet) -> list[str | None]:
+    """Mask safe phrases, prefixes, and a trailing safe bracket note for one food part."""
+    match = _TRAILING_BRACKET_RE.fullmatch(folded_part)
+    if match is not None:
+        food_text, note_text = match.group(1), match.group(2)
+        neutralized = _bracket_note_words(note_text, diet)
+        if neutralized is not None and _PLAIN_FOOD_RE.fullmatch(food_text) is not None:
+            tokens = normalize_tokens(food_text)
+            if not any(token in SAFE_PREFIX_STOP_WORDS for token in tokens):
+                masked: list[str | None] = list(tokens)
+                _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
+                _mask_safe_prefixes(masked, diet)
+                _mask_phrases(masked, neutralized)
+                return masked
+
+    masked = list(normalize_tokens(folded_part))
+    _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
+    _mask_safe_prefixes(masked, diet)
+    return masked
+
+
 def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     """Return True if an ingredient name contains a forbidden word for the given diet."""
     forbidden = FORBIDDEN_WORDS.get(diet)
     if not forbidden:
         return False
 
-    tokens = normalize_tokens(ingredient_name)
-    if not tokens:
+    masked: list[str | None] = []
+    for part in _FOOD_SPLIT_RE.split(_fold_ascii(ingredient_name)):
+        masked.extend(_mask_part(part, diet))
+    if not any(token is not None for token in masked):
         return False
 
-    masked: list[str | None] = list(tokens)
-    _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
-    _mask_safe_prefixes(masked, diet)
     for entry in forbidden:
         phrase = normalize_tokens(entry)
         if phrase and _find_phrase_index(masked, phrase) != -1:
@@ -121,18 +161,31 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     return False
 
 
+def first_violated_diet(
+    ingredient_names: Sequence[str],
+    diets: Sequence[Diet],
+) -> Diet | None:
+    """Return the first requested diet violated by any ingredient name, or None."""
+    for diet in diets:
+        for name in ingredient_names:
+            if ingredient_violates_diet(name, diet):
+                return diet
+    return None
+
+
+def first_violated_recipe_diet(recipe: RecipeContent, diets: Sequence[Diet]) -> Diet | None:
+    """Return the first requested diet violated by a recipe's ingredient names, or None."""
+    return first_violated_diet([ing.name for ing in recipe.ingredients], diets)
+
+
 def ingredients_pass_dietary_check(
     ingredient_names: Sequence[str],
     diets: Sequence[Diet],
 ) -> bool:
     """Check ingredient names against all requested dietary preferences (REC-04, PLAN-10)."""
-    for diet in diets:
-        for name in ingredient_names:
-            if ingredient_violates_diet(name, diet):
-                return False
-    return True
+    return first_violated_diet(ingredient_names, diets) is None
 
 
 def recipe_passes_dietary_check(recipe: RecipeContent, diets: Sequence[Diet]) -> bool:
     """Check only ingredient names against all requested dietary preferences (REC-04)."""
-    return ingredients_pass_dietary_check([ing.name for ing in recipe.ingredients], diets)
+    return first_violated_recipe_diet(recipe, diets) is None

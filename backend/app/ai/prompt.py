@@ -3,14 +3,16 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.ai.dietary import ingredients_pass_dietary_check, recipe_passes_dietary_check
+from app.ai.dietary import first_violated_diet, first_violated_recipe_diet
 from app.ai.interface import (
     AiInvalidResponseError,
     GeneratedMeal,
     GeneratedMealPlan,
+    InvalidResponseReason,
     MealRecipeRequest,
 )
 from app.shared.schemas import (
+    Diet,
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
     MealType,
@@ -126,24 +128,36 @@ def validate_and_filter_recipes(
 ) -> list[RecipeContent]:
     """Parse Gemini's JSON text and validate/filter each recipe independently (REC-03..05)."""
     if not raw_text.strip():
-        raise AiInvalidResponseError("Empty response.")
+        raise AiInvalidResponseError("Empty response.", reason=InvalidResponseReason.EMPTY)
 
     try:
         parsed = json.loads(raw_text)
     except Exception:
-        parsed = None
+        raise AiInvalidResponseError(
+            "Response was not valid JSON.",
+            reason=InvalidResponseReason.BAD_JSON,
+        ) from None
 
     if not isinstance(parsed, dict):
-        raise AiInvalidResponseError("Response was not a JSON object.")
+        raise AiInvalidResponseError(
+            "Response was not a JSON object.",
+            reason=InvalidResponseReason.SCHEMA,
+        )
 
     raw_recipes = parsed.get("recipes")
     if not isinstance(raw_recipes, list):
-        raise AiInvalidResponseError("Response did not include a recipes list.")
+        raise AiInvalidResponseError(
+            "Response did not include a recipes list.",
+            reason=InvalidResponseReason.SCHEMA,
+        )
 
     accepted: list[RecipeContent] = []
+    drop_reasons: set[InvalidResponseReason] = set()
+    first_diet: Diet | None = None
     requested_tags = list(request.dietary_preferences)
     for item in raw_recipes:
         if not isinstance(item, dict):
+            drop_reasons.add(InvalidResponseReason.SCHEMA)
             continue
         candidate_data = dict(item)
         # Always set dietary_tags from the request; never trust tags from Gemini (REC-03).
@@ -151,18 +165,38 @@ def validate_and_filter_recipes(
         try:
             recipe = RecipeContent.model_validate(candidate_data)
         except ValidationError:
+            drop_reasons.add(InvalidResponseReason.SCHEMA)
             continue
         # Drop recipes whose servings do not match the requested number so quantities stay accurate.
         if recipe.servings != request.servings:
+            drop_reasons.add(InvalidResponseReason.NO_VALID_RECIPE)
             continue
-        if not recipe_passes_dietary_check(recipe, requested_tags):
+        violated_diet = first_violated_recipe_diet(recipe, requested_tags)
+        if violated_diet is not None:
+            drop_reasons.add(InvalidResponseReason.DIETARY)
+            if first_diet is None:
+                first_diet = violated_diet
             continue
         accepted.append(recipe)
         if len(accepted) >= request.count:
             break
 
     if not accepted:
-        raise AiInvalidResponseError("No valid recipes remained after checks.")
+        if drop_reasons == {InvalidResponseReason.SCHEMA}:
+            raise AiInvalidResponseError(
+                "No valid recipes remained after checks.",
+                reason=InvalidResponseReason.SCHEMA,
+            )
+        if drop_reasons == {InvalidResponseReason.DIETARY} and first_diet is not None:
+            raise AiInvalidResponseError(
+                "No valid recipes remained after checks.",
+                reason=InvalidResponseReason.DIETARY,
+                diet=first_diet,
+            )
+        raise AiInvalidResponseError(
+            "No valid recipes remained after checks.",
+            reason=InvalidResponseReason.NO_VALID_RECIPE,
+        )
     return accepted
 
 
@@ -238,24 +272,41 @@ def validate_meal_plan(
 ) -> GeneratedMealPlan:
     """Parse and strictly validate a 21-meal plan; one bad meal rejects the whole plan."""
     if not raw_text.strip():
-        raise AiInvalidResponseError("Empty response.")
+        raise AiInvalidResponseError("Empty response.", reason=InvalidResponseReason.EMPTY)
 
     try:
         parsed = json.loads(raw_text)
     except Exception:
-        parsed = None
+        raise AiInvalidResponseError(
+            "Response was not valid JSON.",
+            reason=InvalidResponseReason.BAD_JSON,
+        ) from None
 
     if not isinstance(parsed, dict):
-        raise AiInvalidResponseError("Response was not a JSON object.")
+        raise AiInvalidResponseError(
+            "Response was not a JSON object.",
+            reason=InvalidResponseReason.SCHEMA,
+        )
 
     raw_meals = parsed.get("meals")
-    if not isinstance(raw_meals, list) or len(raw_meals) != 21:
-        raise AiInvalidResponseError("Meal plan must contain exactly 21 meals.")
+    if not isinstance(raw_meals, list):
+        raise AiInvalidResponseError(
+            "Meal plan did not include a meals list.",
+            reason=InvalidResponseReason.SCHEMA,
+        )
+    if len(raw_meals) != 21:
+        raise AiInvalidResponseError(
+            "Meal plan must contain exactly 21 meals.",
+            reason=InvalidResponseReason.WRONG_COUNT,
+        )
 
     try:
         plan = GeneratedMealPlan.model_validate(parsed)
     except ValidationError:
-        raise AiInvalidResponseError("Meal plan did not match the expected shape.") from None
+        raise AiInvalidResponseError(
+            "Meal plan did not match the expected shape.",
+            reason=InvalidResponseReason.SCHEMA,
+        ) from None
 
     seen_slots: set[tuple[int, MealType]] = set()
     requested_diets = list(request.dietary_preferences)
@@ -263,14 +314,25 @@ def validate_meal_plan(
     for meal in plan.meals:
         slot = (meal.day, meal.meal)
         if slot in seen_slots:
-            raise AiInvalidResponseError("Meal plan contained a duplicate day/meal slot.")
+            raise AiInvalidResponseError(
+                "Meal plan contained a duplicate day/meal slot.",
+                reason=InvalidResponseReason.DUPLICATE_SLOT,
+            )
         seen_slots.add(slot)
-        if not ingredients_pass_dietary_check(meal.main_ingredients, requested_diets):
-            raise AiInvalidResponseError("A meal violated a requested dietary preference.")
+        violated_diet = first_violated_diet(meal.main_ingredients, requested_diets)
+        if violated_diet is not None:
+            raise AiInvalidResponseError(
+                "A meal violated a requested dietary preference.",
+                reason=InvalidResponseReason.DIETARY,
+                diet=violated_diet,
+            )
         validated_meals.append(meal)
 
     if seen_slots != _EXPECTED_PLAN_SLOTS:
-        raise AiInvalidResponseError("Meal plan did not cover every day and meal slot.")
+        raise AiInvalidResponseError(
+            "Meal plan did not cover every day and meal slot.",
+            reason=InvalidResponseReason.WRONG_COUNT,
+        )
 
     validated_meals.sort(key=lambda m: (m.day, _MEAL_ORDER[m.meal]))
     return GeneratedMealPlan(title=plan.title, meals=validated_meals)
