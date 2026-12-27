@@ -147,7 +147,7 @@ export function MealPlansPage() {
       }
       setActiveJob(null);
       setInfoNotice(null);
-      void navigate(`/meal-plans/${mealPlanId}`);
+      void navigate(`/meal-plans/${mealPlanId}`, { state: { focusHeading: true } });
     },
     onFailed(jobError: ErrorBody | null, jobId: string) {
       clearActiveJobInCache(jobId);

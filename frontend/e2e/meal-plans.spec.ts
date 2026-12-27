@@ -135,6 +135,8 @@ test("AC-PLAN-12: generate a plan, reload during progress, open plan, and get fu
     await page.reload();
     await expect(page.getByRole("heading", { name: "Meal plans", level: 1 })).toBeVisible();
     await expect(progressRegion).toBeVisible();
+    await progressRegion.focus();
+    await expect(progressRegion).toBeFocused();
 
     await expect(page).toHaveURL(PLAN_URL_RE, { timeout: 60_000 });
     const planMatch = PLAN_URL_RE.exec(page.url());
@@ -147,6 +149,13 @@ test("AC-PLAN-12: generate a plan, reload during progress, open plan, and get fu
     for (let day = 1; day <= 7; day += 1) {
       await expect(page.getByRole("heading", { name: `Day ${day}`, level: 2 })).toBeVisible();
     }
+    const planHeading = page.getByRole("heading", { level: 1 });
+    await expect(planHeading).not.toHaveText("Meal plan");
+    await expect(planHeading).toBeFocused();
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Day 1", level: 2 })).toBeVisible();
+    await expect(planHeading).not.toBeFocused();
     await expect(page.getByRole("button", { name: /^Get full recipe for /i })).toHaveCount(21);
 
     const getFirstRecipeBtn = page.getByRole("button", {

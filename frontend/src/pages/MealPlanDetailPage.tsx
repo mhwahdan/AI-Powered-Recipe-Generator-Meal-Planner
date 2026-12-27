@@ -32,6 +32,24 @@ function getReturnListPath(state: unknown): string {
   return "/meal-plans";
 }
 
+function shouldFocusHeading(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    "focusHeading" in state &&
+    (state as { focusHeading?: unknown }).focusHeading === true
+  );
+}
+
+function stripFocusHeading(state: unknown): unknown {
+  if (typeof state !== "object" || state === null) {
+    return state;
+  }
+  const next = { ...(state as Record<string, unknown>) };
+  delete next.focusHeading;
+  return Object.keys(next).length > 0 ? next : null;
+}
+
 function MealPlanNotFoundCard({ backTo }: { backTo: string }) {
   return (
     <Card title="Meal plan not found">
@@ -54,6 +72,8 @@ export function MealPlanDetailPage() {
   const [isDeleted, setIsDeleted] = useState(false);
 
   const mountedRef = useRef(true);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const handledAutoFocusKeyRef = useRef<string | null>(null);
   const dialog = useConfirmDialog();
 
   useEffect(() => {
@@ -85,6 +105,40 @@ export function MealPlanDetailPage() {
         ? `${plan.title} - Meal Planner`
         : "Meal plan - Meal Planner";
   }, [isNotFound, plan]);
+
+  useEffect(() => {
+    if (
+      !plan ||
+      isDeleted ||
+      !shouldFocusHeading(location.state) ||
+      handledAutoFocusKeyRef.current === location.key
+    ) {
+      return;
+    }
+    handledAutoFocusKeyRef.current = location.key;
+    const active = document.activeElement;
+    const focusIsUnclaimed =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      active === document.getElementById("main-content");
+    if (focusIsUnclaimed) {
+      headingRef.current?.focus();
+    }
+    void navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: stripFocusHeading(location.state),
+    });
+  }, [
+    plan,
+    isDeleted,
+    location.key,
+    location.pathname,
+    location.search,
+    location.hash,
+    location.state,
+    navigate,
+  ]);
 
   function finishDeleteAndLeave(deletedId: string) {
     const detailKey = mealPlanDetailQueryKey(deletedId);
@@ -171,7 +225,7 @@ export function MealPlanDetailPage() {
 
   return (
     <div className={styles.page}>
-      <Card title={plan.title}>
+      <Card title={plan.title} headingRef={headingRef}>
         <div className={styles.meta}>
           <span>{formatServings(plan.servings)}</span>
           {dateLabel ? <span>Created {dateLabel}</span> : null}
