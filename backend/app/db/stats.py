@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import DateTime, bindparam, text
@@ -148,14 +147,7 @@ def get_user_stats(
         {"user_id": user_id, "reference_time": reference_time},
     ).one()
 
-    raw_avg = row.average_rating
-    average_rating: float | None
-    if raw_avg is None:
-        average_rating = None
-    elif isinstance(raw_avg, Decimal):
-        average_rating = float(raw_avg)
-    else:
-        average_rating = float(raw_avg)
+    average_rating = float(row.average_rating) if row.average_rating is not None else None
 
     return UserStatsData(
         total_recipes=int(row.total_recipes),
