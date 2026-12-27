@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -218,6 +218,7 @@ async def create_or_get_entry_recipe(
     plan_id: UUID,
     entry_id: UUID,
     now: Callable[[], datetime] | None = None,
+    before_generate: Callable[[], Awaitable[None]] | None = None,
 ) -> Recipe:
     """Return an entry's existing recipe or generate, save, and atomically link one (GEN-07)."""
     clock = now if now is not None else lambda: datetime.now(UTC)
@@ -231,6 +232,9 @@ async def create_or_get_entry_recipe(
     )
     if existing is not None:
         return existing
+
+    if before_generate is not None:
+        await before_generate()
 
     # No database session, transaction, or connection is held across the AI call (GEN-07).
     ai_request = MealRecipeRequest(

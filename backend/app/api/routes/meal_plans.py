@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -6,14 +8,24 @@ from sqlalchemy.orm import Session
 
 from app.ai import AiError, RecipeGenerator
 from app.api.auth import get_current_user
+from app.api.daily_limit import (
+    DailyLimitReachedError,
+    DailyLimitStore,
+    RedisUnavailableError,
+    daily_limit_error,
+    limit_for_user,
+)
 from app.api.dependencies import (
     PageQuery,
     PageSizeQuery,
+    get_api_settings_dep,
+    get_daily_limit_store,
     get_db_runtime,
     get_db_session,
     get_recipe_generator,
     map_ai_error,
 )
+from app.api.settings import ApiSettings
 from app.db.session import DatabaseRuntime
 from app.domain import (
     MealPlanEntryNotFoundError,
@@ -28,6 +40,7 @@ from app.shared.errors import AppError, Error
 from app.shared.schemas import MealPlan, MealPlanPage, Recipe, User
 
 router = APIRouter(tags=["meal-plans"])
+logger = logging.getLogger(__name__)
 
 
 @router.get(
@@ -109,6 +122,10 @@ def delete_meal_plan(
         401: {"model": Error, "description": "No valid access token (`not_authenticated`)"},
         404: {"model": Error, "description": "Missing, or belongs to someone else (`not_found`)"},
         422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+        429: {
+            "model": Error,
+            "description": "Daily generation limit reached (`daily_limit_reached`)",
+        },
         502: {
             "model": Error,
             "description": "Gemini's answer was unusable (`ai_invalid_response`)",
@@ -125,8 +142,26 @@ async def create_entry_recipe(
     entry_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     db_runtime: Annotated[DatabaseRuntime, Depends(get_db_runtime)],
+    settings: Annotated[ApiSettings, Depends(get_api_settings_dep)],
+    daily_limit_store: Annotated[DailyLimitStore, Depends(get_daily_limit_store)],
     generator: Annotated[RecipeGenerator, Depends(get_recipe_generator)],
 ) -> Recipe:
+    async def _before_generate() -> None:
+        try:
+            allowed, _key = await asyncio.to_thread(
+                daily_limit_store.consume,
+                current_user.id,
+                limit=limit_for_user(current_user, settings),
+            )
+        except RedisUnavailableError as exc:
+            logger.warning(
+                "Redis unavailable during meal recipe limit check; proceeding without limit (%s)",
+                exc.cause_name,
+            )
+            return
+        if not allowed:
+            raise DailyLimitReachedError()
+
     try:
         return await create_or_get_entry_recipe(
             db_runtime=db_runtime,
@@ -134,7 +169,10 @@ async def create_entry_recipe(
             user_id=current_user.id,
             plan_id=plan_id,
             entry_id=entry_id,
+            before_generate=None if settings.sample_mode else _before_generate,
         )
+    except DailyLimitReachedError:
+        raise daily_limit_error() from None
     except MealPlanEntryNotFoundError:
         raise AppError(
             status_code=404,

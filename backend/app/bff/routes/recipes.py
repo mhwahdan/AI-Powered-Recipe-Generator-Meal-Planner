@@ -29,6 +29,10 @@ router = APIRouter(tags=["recipes"])
         401: {"model": Error, "description": "No valid session (`not_authenticated`)"},
         403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
         422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+        429: {
+            "model": Error,
+            "description": "Daily generation limit reached (`daily_limit_reached`)",
+        },
         502: {
             "model": Error,
             "description": "Gemini's answer was unusable (`ai_invalid_response`)",

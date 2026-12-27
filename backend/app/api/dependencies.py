@@ -12,6 +12,8 @@ from app.ai import (
     RecipeGenerator,
     create_recipe_generator,
 )
+from app.api.daily_limit import DailyLimitStore
+from app.api.recipe_cache import RecipeCache
 from app.api.settings import ApiSettings
 from app.db.session import DatabaseRuntime
 from app.shared.errors import AppError
@@ -31,6 +33,27 @@ def get_db_session(request: Request) -> Iterator[Session]:
     """Yield a database session scoped to the request."""
     with get_db_runtime(request).session_scope() as session:
         yield session
+
+
+def get_api_settings_dep(request: Request) -> ApiSettings:
+    """Return the API settings stored on app.state."""
+    settings = request.app.state.settings
+    assert isinstance(settings, ApiSettings)
+    return settings
+
+
+def get_recipe_cache(request: Request) -> RecipeCache:
+    """Return the recipe cache stored on app.state."""
+    cache = request.app.state.recipe_cache
+    assert isinstance(cache, RecipeCache)
+    return cache
+
+
+def get_daily_limit_store(request: Request) -> DailyLimitStore:
+    """Return the daily generation limit store stored on app.state."""
+    store = request.app.state.daily_limit_store
+    assert isinstance(store, DailyLimitStore)
+    return store
 
 
 def get_recipe_generator(request: Request) -> RecipeGenerator:
