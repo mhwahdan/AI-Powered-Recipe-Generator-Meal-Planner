@@ -371,3 +371,51 @@ def test_dietary_check_still_refuses_unprotected_foods_and_neighbors(
 ) -> None:
     """REC-04: bracket notes and safe phrases do not protect neighboring or unrelated foods."""
     assert ingredient_violates_diet(ingredient, diet) is True
+
+
+@pytest.mark.parametrize(
+    ("diet", "ingredient"),
+    [
+        (Diet.VEGAN, "chicken; cheese (vegan)"),
+        (Diet.VEGAN, "chicken + mutton (vegan)"),
+        (Diet.VEGAN, "chicken \u2013 cod (vegan)"),
+        (Diet.VEGAN, "chicken \u2014 cod (vegan)"),
+        (Diet.VEGAN, "chicken | cheese (vegan)"),
+        (Diet.VEGAN, "chicken: cheese (vegan)"),
+        (Diet.VEGAN, "chicken. cheese (vegan)"),
+        (Diet.VEGAN, "chicken\ncheese (vegan)"),
+        (Diet.VEGAN, "chicken - cheese (vegan)"),
+        (Diet.VEGAN, "chicken- cheese (vegan)"),
+        (Diet.VEGAN, "chicken -cheese (vegan)"),
+        (Diet.VEGAN, "beef (chicken) (vegan)"),
+        (Diet.VEGAN, "cheese (with chicken) (vegan)"),
+        (Diet.VEGAN, "chicken and cheese (vegan)"),
+        (Diet.VEGAN, "chicken with cheese (vegan)"),
+        (Diet.GLUTEN_FREE, "soy, sauce"),
+        (Diet.VEGAN, "bone; broth"),
+    ],
+)
+def test_dietary_check_refuses_non_plain_word_food_before_bracket_note(
+    diet: Diet,
+    ingredient: str,
+) -> None:
+    """REC-04: bracket notes protect only a single plain-word food; whole name stays checked."""
+    assert ingredient_violates_diet(ingredient, diet) is True
+
+
+@pytest.mark.parametrize(
+    "ingredient",
+    [
+        "butter (vegan)",
+        "cream cheese (vegan)",
+        "Butter (Vegan)",
+        "crème fraîche (vegan)",
+        "milk (plant-based)",
+        "plant-based milk",
+        "non-dairy yogurt",
+        "yogurt (dairy-free)",
+    ],
+)
+def test_dietary_check_keeps_plain_word_vegan_names_accepted(ingredient: str) -> None:
+    """REC-04: plain-word foods with safe bracket notes or prefixes stay accepted for vegan."""
+    assert ingredient_violates_diet(ingredient, Diet.VEGAN) is False

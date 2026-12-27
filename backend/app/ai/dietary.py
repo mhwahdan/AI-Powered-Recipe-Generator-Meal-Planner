@@ -12,19 +12,22 @@ from app.ai.dietary_words import (
 from app.shared.schemas import Diet, RecipeContent
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
-_WORD_SEPARATORS = "|".join(re.escape(word) for word in sorted(SAFE_PREFIX_STOP_WORDS))
-_FOOD_SEPARATOR_RE = re.compile(
-    rf"(\s*(?:[,/&]|\b(?:{_WORD_SEPARATORS})\b)\s*)",
-    re.IGNORECASE,
-)
-_TRAILING_BRACKET_RE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
+_WORD_PART = r"[a-z0-9]+(?:['’][a-z0-9]*)*"
+_PLAIN_WORD = rf"{_WORD_PART}(?:-{_WORD_PART})*"
+_PLAIN_FOOD_RE = re.compile(rf"^{_PLAIN_WORD}(?: +{_PLAIN_WORD})*$", re.IGNORECASE)
+_PLAIN_FOOD_CHUNK_RE = re.compile(rf"{_PLAIN_WORD}(?: +{_PLAIN_WORD})*", re.IGNORECASE)
+_TRAILING_BRACKET_RE = re.compile(r"^ *(.+?) *\(([^()]+)\) *$")
+
+
+def _fold_ascii(text: str) -> str:
+    """Decompose accents and drop combining marks."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def normalize_tokens(text: str) -> list[str]:
     """Lowercase, strip simple accents, and split into alphanumeric word tokens."""
-    decomposed = unicodedata.normalize("NFKD", text)
-    ascii_folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    cleaned = _NON_ALNUM_RE.sub(" ", ascii_folded.lower()).strip()
+    cleaned = _NON_ALNUM_RE.sub(" ", _fold_ascii(text).lower()).strip()
     return cleaned.split() if cleaned else []
 
 
@@ -118,20 +121,24 @@ def _bracket_note_words(note: str, diet: Diet) -> tuple[str, ...] | None:
     return None
 
 
-def _mask_segment(segment: str, diet: Diet) -> list[str | None]:
-    stripped = segment.strip()
-    if not stripped:
-        return []
-    match = _TRAILING_BRACKET_RE.fullmatch(stripped)
-    neutralized: tuple[str, ...] | None = None
-    if match is not None and match.group(1).strip():
-        neutralized = _bracket_note_words(match.group(2), diet)
-    food_text = match.group(1) if match is not None and neutralized is not None else stripped
-    masked: list[str | None] = list(normalize_tokens(food_text))
+def _mask_trailing_bracket(folded_name: str, diet: Diet) -> list[str | None] | None:
+    """Protect one plain-word food followed by a safe bracket note, or return None."""
+    match = _TRAILING_BRACKET_RE.fullmatch(folded_name)
+    if match is None:
+        return None
+    food_text, note_text = match.group(1), match.group(2)
+    if _PLAIN_FOOD_RE.fullmatch(food_text) is None:
+        return None
+    neutralized = _bracket_note_words(note_text, diet)
+    if neutralized is None:
+        return None
+    tokens = normalize_tokens(food_text)
+    if any(token in SAFE_PREFIX_STOP_WORDS for token in tokens):
+        return None
+    masked: list[str | None] = list(tokens)
     _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
     _mask_safe_prefixes(masked, diet)
-    if neutralized is not None:
-        _mask_phrases(masked, neutralized)
+    _mask_phrases(masked, neutralized)
     return masked
 
 
@@ -141,13 +148,15 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     if not forbidden:
         return False
 
-    masked: list[str | None] = []
-    for index, part in enumerate(_FOOD_SEPARATOR_RE.split(ingredient_name)):
-        if index % 2 == 0:
-            masked.extend(_mask_segment(part, diet))
-        else:
-            sep_tokens = normalize_tokens(part)
-            masked.extend(sep_tokens if sep_tokens else [None])
+    folded = _fold_ascii(ingredient_name)
+    masked = _mask_trailing_bracket(folded, diet)
+    if masked is None:
+        masked = []
+        for chunk in _PLAIN_FOOD_CHUNK_RE.findall(folded):
+            chunk_tokens: list[str | None] = list(normalize_tokens(chunk))
+            _mask_phrases(chunk_tokens, SAFE_PHRASES.get(diet, ()))
+            _mask_safe_prefixes(chunk_tokens, diet)
+            masked.extend(chunk_tokens)
     if not any(token is not None for token in masked):
         return False
 
