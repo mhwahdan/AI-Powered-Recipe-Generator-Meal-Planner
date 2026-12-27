@@ -8,7 +8,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, text
 from sqlalchemy.engine import URL
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.db.base import APP_SCHEMA, NAMING_CONVENTION, Base
@@ -82,6 +82,19 @@ def test_engine_and_session_scope_connect_to_postgres(
 
     with session_scope(factory) as session:
         assert session.execute(text("SELECT 1")).scalar_one() == 1
+
+
+def test_engine_hides_bound_parameters_in_database_errors(db_engine: Engine) -> None:
+    """GEN-04, GEN-08: SQLAlchemy errors never include bound recipe parameters."""
+    assert db_engine.hide_parameters is True
+    marker = "secret-recipe-marker-xyz"
+    with pytest.raises(DataError) as exc_info, db_engine.connect() as connection:
+        connection.execute(
+            text("SELECT id FROM app.recipes WHERE title = :recipe_text AND 1 / :divisor = 1"),
+            {"recipe_text": marker, "divisor": 0},
+        )
+    assert marker not in str(exc_info.value)
+    assert marker not in repr(exc_info.value)
 
 
 def _get_app_tables(engine: Engine) -> list[str]:
