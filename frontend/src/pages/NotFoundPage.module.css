@@ -1,0 +1,8 @@
+.text {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.action {
+  margin: 0;
+}

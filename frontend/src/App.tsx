@@ -63,6 +63,20 @@ function RequireAuth() {
   return <AppLayout />;
 }
 
+function NotFoundRoute() {
+  const { data: bootstrap } = useBootstrapQuery();
+
+  if (bootstrap?.user) {
+    return (
+      <AppLayout>
+        <NotFoundPage />
+      </AppLayout>
+    );
+  }
+
+  return <NotFoundPage standalone />;
+}
+
 function RouteFocusManager() {
   const location = useLocation();
   const previousPathnameRef = useRef(location.pathname);
@@ -170,8 +184,8 @@ function BootstrapGate() {
           <Route path="/meal-plans" element={<MealPlansPage />} />
           <Route path="/meal-plans/:planId" element={<MealPlanDetailPage />} />
           <Route path="/stats" element={<StatsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
         </Route>
+        <Route path="*" element={<NotFoundRoute />} />
       </Routes>
     </>
   );
