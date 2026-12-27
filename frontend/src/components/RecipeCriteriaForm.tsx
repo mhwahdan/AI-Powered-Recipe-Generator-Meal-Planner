@@ -21,6 +21,7 @@ export interface RecipeCriteriaFormProps {
   submitLabel: string;
   loadingLabel: string;
   isSubmitting: boolean;
+  disabled?: boolean;
   statusMessage?: string;
   initialValues?: RecipeCriteriaValues;
   formError: string | null;
@@ -35,6 +36,7 @@ export function RecipeCriteriaForm({
   submitLabel,
   loadingLabel,
   isSubmitting,
+  disabled = false,
   statusMessage,
   initialValues,
   formError,
@@ -72,6 +74,7 @@ export function RecipeCriteriaForm({
     [fieldRefs],
   );
 
+  const controlsDisabled = isSubmitting || disabled;
   const hasInput =
     ingredients.length > 0 || ingredientInput.trim().length > 0 || preferences.length > 0;
 
@@ -85,7 +88,7 @@ export function RecipeCriteriaForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!hasInput || isSubmitting) {
+    if (!hasInput || controlsDisabled) {
       return;
     }
 
@@ -137,7 +140,7 @@ export function RecipeCriteriaForm({
       <IngredientListField
         inputValue={ingredientInput}
         ingredients={ingredients}
-        disabled={isSubmitting}
+        disabled={controlsDisabled}
         canSubmitEmpty={hasInput}
         error={fieldErrors.ingredients}
         inputRef={setIngredientFieldRef}
@@ -146,7 +149,7 @@ export function RecipeCriteriaForm({
         onError={(message) => onFieldError("ingredients", message)}
       />
 
-      <fieldset className={styles.fieldset} disabled={isSubmitting}>
+      <fieldset className={styles.fieldset} disabled={controlsDisabled}>
         <legend className={styles.legend}>Dietary preferences</legend>
         <div className={styles.checkboxGrid}>
           {DIET_OPTIONS.map((option) => {
@@ -183,7 +186,7 @@ export function RecipeCriteriaForm({
           max={MAX_SERVINGS}
           step={1}
           value={servingsInput}
-          disabled={isSubmitting}
+          disabled={controlsDisabled}
           onChange={(event) => {
             setServingsInput(event.target.value);
             if (fieldErrors.servings) {
@@ -201,7 +204,7 @@ export function RecipeCriteriaForm({
           type="submit"
           variant="primary"
           fullWidth={false}
-          disabled={!hasInput || isSubmitting}
+          disabled={!hasInput || controlsDisabled}
           loading={isSubmitting}
           loadingLabel={loadingLabel}
         >

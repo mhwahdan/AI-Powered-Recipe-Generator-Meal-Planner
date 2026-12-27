@@ -36,15 +36,15 @@ export function Button({
         ? styles.danger
         : styles.primary;
   const widthClass = fullWidth ? styles.fullWidth : styles.autoWidth;
-  const isDisabled = disabled || loading;
+  const isNativeDisabled = disabled || (loading && !ariaDisabled);
 
   return (
     <button
       ref={buttonRef}
       type={type}
       className={`${styles.button} ${variantClass} ${widthClass}`}
-      disabled={isDisabled}
-      aria-disabled={ariaDisabled && !isDisabled ? true : undefined}
+      disabled={isNativeDisabled}
+      aria-disabled={ariaDisabled && !isNativeDisabled ? true : undefined}
       aria-busy={loading ? true : undefined}
       aria-label={ariaLabel}
       onClick={onClick}

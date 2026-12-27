@@ -35,7 +35,7 @@
   color: var(--color-on-primary);
 }
 
-.primary:hover:not(:disabled) {
+.primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--color-primary-hover);
   border-color: var(--color-primary-hover);
 }
@@ -46,7 +46,7 @@
   color: var(--color-primary);
 }
 
-.secondary:hover:not(:disabled) {
+.secondary:hover:not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--color-primary-subtle);
 }
 
@@ -56,7 +56,7 @@
   color: var(--color-on-primary);
 }
 
-.danger:hover:not(:disabled) {
+.danger:hover:not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--color-error-text);
   border-color: var(--color-error-text);
 }
