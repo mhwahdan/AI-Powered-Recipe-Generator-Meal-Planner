@@ -2,7 +2,9 @@ from typing import Protocol
 from uuid import UUID
 
 import redis
+from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
+from redis.retry import Retry
 
 # Import directly from rq.queue rather than rq so rq.worker is never imported by the API.
 from rq.queue import Queue
@@ -46,7 +48,7 @@ class RqJobQueue:
             decode_responses=False,
             socket_connect_timeout=connect_timeout_seconds,
             socket_timeout=socket_timeout_seconds,
-            retry_on_timeout=False,
+            retry=Retry(NoBackoff(), 0),
         )
         self._queue = Queue(
             MEAL_PLAN_QUEUE_NAME,

@@ -46,27 +46,29 @@ RQ_JOB_TIMEOUT_SECONDS = 180
 RQ_RESULT_TTL_SECONDS = 0
 RQ_FAILURE_TTL_SECONDS = 0
 
-_STALE_JOB_ERROR = Error(
+ACTIVE_JOB_UNIQUE_INDEX = "uq_generation_jobs_active_user"
+
+JOB_UNAVAILABLE_ERROR = Error(
     code="service_unavailable",
     message=SERVICE_UNAVAILABLE_MESSAGE,
     fields=[],
 )
-_AI_INVALID_ERROR = Error(
+JOB_AI_INVALID_ERROR = Error(
     code="ai_invalid_response",
     message="The meal plan service returned an unusable answer. Please try again.",
     fields=[],
 )
-_AI_UNAVAILABLE_ERROR = Error(
+JOB_AI_UNAVAILABLE_ERROR = Error(
     code="ai_unavailable",
     message="The meal plan service is temporarily unavailable. Please try again.",
     fields=[],
 )
-_AI_TIMEOUT_ERROR = Error(
+JOB_TIMEOUT_ERROR = Error(
     code="ai_timeout",
     message="Generating the meal plan took too long. Please try again.",
     fields=[],
 )
-_INTERNAL_ERROR = Error(
+JOB_INTERNAL_ERROR = Error(
     code="internal_error",
     message="An unexpected error occurred while generating the meal plan.",
     fields=[],
@@ -103,11 +105,8 @@ def _to_job(row: GenerationJobModel) -> Job:
 
 
 def _is_active_job_unique_violation(exc: IntegrityError) -> bool:
-    orig = exc.orig
-    sqlstate = getattr(orig, "sqlstate", None)
-    if sqlstate == "23505":
-        return True
-    return "uq_generation_jobs_active_user" in str(orig)
+    diag = getattr(exc.orig, "diag", None)
+    return getattr(diag, "constraint_name", None) == ACTIVE_JOB_UNIQUE_INDEX
 
 
 def start_meal_plan_job(
@@ -121,7 +120,7 @@ def start_meal_plan_job(
     expired = expire_stale_jobs_for_user(
         session,
         user_id=user_id,
-        error_payload=_STALE_JOB_ERROR.model_dump(mode="json"),
+        error_payload=JOB_UNAVAILABLE_ERROR.model_dump(mode="json"),
     )
     if expired > 0:
         session.commit()
@@ -145,8 +144,8 @@ def start_meal_plan_job(
     job = _to_job(row)
     try:
         enqueue_job(job.id)
-    except Exception:
-        logger.warning("Failed to enqueue meal plan job %s", job.id)
+    except Exception as exc:
+        logger.warning("Failed to enqueue meal plan job %s (%s)", job.id, type(exc).__name__)
         try:
             delete_job_by_id(session, job_id=job.id)
             session.commit()
@@ -167,7 +166,7 @@ def get_job(session: Session, *, user_id: UUID, job_id: UUID) -> Job:
     expired = expire_stale_jobs_for_user(
         session,
         user_id=user_id,
-        error_payload=_STALE_JOB_ERROR.model_dump(mode="json"),
+        error_payload=JOB_UNAVAILABLE_ERROR.model_dump(mode="json"),
     )
     if expired > 0:
         session.commit()
@@ -182,7 +181,7 @@ def get_active_job(session: Session, *, user_id: UUID) -> ActiveJob:
     expired = expire_stale_jobs_for_user(
         session,
         user_id=user_id,
-        error_payload=_STALE_JOB_ERROR.model_dump(mode="json"),
+        error_payload=JOB_UNAVAILABLE_ERROR.model_dump(mode="json"),
     )
     if expired > 0:
         session.commit()
@@ -211,19 +210,19 @@ def mark_job_failed_safely(
 
 def _classify_job_error(exc: BaseException) -> Error:
     if isinstance(exc, AiInvalidResponseError):
-        return _AI_INVALID_ERROR
+        return JOB_AI_INVALID_ERROR
     if isinstance(exc, AiUnavailableError):
-        return _AI_UNAVAILABLE_ERROR
+        return JOB_AI_UNAVAILABLE_ERROR
     if isinstance(exc, AiTimeoutError):
-        return _AI_TIMEOUT_ERROR
+        return JOB_TIMEOUT_ERROR
     # Detect RQ's JobTimeoutException by class name so domain code never imports rq.
     if type(exc).__name__ == "JobTimeoutException":
-        return _AI_TIMEOUT_ERROR
+        return JOB_TIMEOUT_ERROR
     if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-        return _STALE_JOB_ERROR
+        return JOB_UNAVAILABLE_ERROR
     if isinstance(exc, ValidationError):
-        return _AI_INVALID_ERROR
-    return _INTERNAL_ERROR
+        return JOB_AI_INVALID_ERROR
+    return JOB_INTERNAL_ERROR
 
 
 def execute_meal_plan_job(
@@ -281,8 +280,8 @@ def execute_meal_plan_job(
                 logger.info("Meal plan job %s was no longer running; discarding plan.", job_id)
     except (KeyboardInterrupt, SystemExit) as exc:
         logger.warning("Meal plan job %s interrupted while saving (%s)", job_id, type(exc).__name__)
-        mark_job_failed_safely(db_runtime, job_id=job_id, error=_STALE_JOB_ERROR)
+        mark_job_failed_safely(db_runtime, job_id=job_id, error=JOB_UNAVAILABLE_ERROR)
         raise
     except Exception as exc:
         logger.error("Failed to save meal plan for job %s (%s)", job_id, type(exc).__name__)
-        mark_job_failed_safely(db_runtime, job_id=job_id, error=_STALE_JOB_ERROR)
+        mark_job_failed_safely(db_runtime, job_id=job_id, error=JOB_UNAVAILABLE_ERROR)

@@ -1317,3 +1317,114 @@ def test_api_never_imports_rq_worker() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert not node.module.startswith("rq.worker"), f"{path}: {node.module}"
                 assert node.module != "rq", f"{path}: import from rq.queue/rq.serializers directly"
+
+
+def test_other_unique_violation_is_not_job_in_progress(
+    db_engine: Engine,
+    test_database_url: URL,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PLAN-02: only uq_generation_jobs_active_user becomes 409; other 23505 errors re-raise."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db.session import create_session_factory
+    from app.domain.jobs import start_meal_plan_job
+
+    existing_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO app.generation_jobs "
+                "(id, user_id, status, input, created_at) "
+                "VALUES (:id, :user_id, 'succeeded', '{}'::json, NOW())"
+            ),
+            {"id": existing_id, "user_id": user_id},
+        )
+
+    monkeypatch.setattr("app.domain.jobs.uuid4", lambda: existing_id)
+
+    session_factory = create_session_factory(db_engine)
+    with session_factory() as session, pytest.raises(IntegrityError):
+        start_meal_plan_job(
+            session,
+            user_id=user_id,
+            request=GenerateMealPlanRequest(ingredients=["tomato"]),
+            enqueue_job=lambda _jid: None,
+        )
+
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(
+            settings=_make_settings(jwks.url, test_database_url),
+            db_engine=db_engine,
+            job_queue=_RecordingQueue(),
+        )
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.post(
+                "/api/meal-plans/generate",
+                headers=key.bearer_header(user_id),
+                json={"ingredients": ["tomato"]},
+            )
+    _assert_error(resp, status_code=500, code="internal_error")
+
+
+def test_rq_job_queue_tries_failed_connection_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PLAN-03: redis-py retries are disabled so a failed connect tries exactly once."""
+    for error in (ConnectionRefusedError("refused"), TimeoutError("timed out")):
+        attempts = 0
+
+        def _fail_connect(_self: Any, _err: Exception = error) -> Any:
+            nonlocal attempts
+            attempts += 1
+            raise _err
+
+        monkeypatch.setattr(redis.connection.Connection, "_connect", _fail_connect)
+        queue = RqJobQueue(
+            "redis://127.0.0.1:56379/0",
+            connect_timeout_seconds=0.5,
+            socket_timeout_seconds=0.5,
+        )
+        try:
+            retry_policy = queue._client.get_retry()
+            assert retry_policy is not None
+            assert retry_policy.get_retries() == 0
+            with pytest.raises(JobQueueError):
+                queue.enqueue(uuid.uuid4())
+            assert attempts == 1
+        finally:
+            queue.close()
+
+
+def test_enqueue_failure_logs_exception_class_name_without_text(
+    db_engine: Engine,
+    test_database_url: URL,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """PLAN-03, GEN-08: enqueue failure logs only the exception class name, never its text."""
+    secret_text = "secret-redis-error-text"
+    key = _TestKey()
+    queue = _RecordingQueue(error=JobQueueError(secret_text))
+
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(
+            settings=_make_settings(jwks.url, test_database_url),
+            db_engine=db_engine,
+            job_queue=queue,
+        )
+        with (
+            TestClient(app) as client,
+            caplog.at_level(logging.WARNING, logger="app.domain.jobs"),
+        ):
+            resp = client.post(
+                "/api/meal-plans/generate",
+                headers=key.bearer_header(uuid.uuid4()),
+                json={"ingredients": ["tomato"]},
+            )
+
+    _assert_error(resp, status_code=503, code="service_unavailable")
+    assert "Failed to enqueue meal plan job" in caplog.text
+    assert "JobQueueError" in caplog.text
+    assert secret_text not in caplog.text

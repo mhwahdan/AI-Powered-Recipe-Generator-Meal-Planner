@@ -13,28 +13,18 @@ from rq.timeouts import JobTimeoutException
 from rq.worker import Worker
 
 from app.db.session import DatabaseRuntime
-from app.domain.jobs import MEAL_PLAN_QUEUE_NAME, mark_job_failed_safely
+from app.domain.jobs import (
+    JOB_INTERNAL_ERROR,
+    JOB_TIMEOUT_ERROR,
+    JOB_UNAVAILABLE_ERROR,
+    MEAL_PLAN_QUEUE_NAME,
+    mark_job_failed_safely,
+)
 from app.shared.logging import configure_app_logging
-from app.shared.schemas import SERVICE_UNAVAILABLE_MESSAGE, Error
+from app.shared.schemas import Error
 from app.worker.settings import WorkerSettings, get_worker_settings
 
 logger = logging.getLogger(__name__)
-
-_TIMEOUT_ERROR = Error(
-    code="ai_timeout",
-    message="Generating the meal plan took too long. Please try again.",
-    fields=[],
-)
-_UNAVAILABLE_ERROR = Error(
-    code="service_unavailable",
-    message=SERVICE_UNAVAILABLE_MESSAGE,
-    fields=[],
-)
-_INTERNAL_ERROR = Error(
-    code="internal_error",
-    message="An unexpected error occurred while generating the meal plan.",
-    fields=[],
-)
 
 
 def _extract_job_uuid(job: RqJob) -> UUID | None:
@@ -64,11 +54,11 @@ def _handle_rq_exception(
     _tb: TracebackType | None,
 ) -> bool:
     if exc_type is not None and issubclass(exc_type, JobTimeoutException):
-        error = _TIMEOUT_ERROR
+        error = JOB_TIMEOUT_ERROR
     elif exc_type is not None and issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
-        error = _UNAVAILABLE_ERROR
+        error = JOB_UNAVAILABLE_ERROR
     else:
-        error = _INTERNAL_ERROR
+        error = JOB_INTERNAL_ERROR
     _fail_db_job_from_worker(job, error)
     return False
 
@@ -79,7 +69,7 @@ def _handle_work_horse_killed(
     _ret_val: int,
     _rusage: Any,
 ) -> None:
-    _fail_db_job_from_worker(job, _UNAVAILABLE_ERROR)
+    _fail_db_job_from_worker(job, JOB_UNAVAILABLE_ERROR)
 
 
 class MealPlanWorker(Worker):
