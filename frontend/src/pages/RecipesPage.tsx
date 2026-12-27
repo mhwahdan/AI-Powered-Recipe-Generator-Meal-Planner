@@ -8,6 +8,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { FormMessage } from "../components/FormMessage";
 import { PaginationNav } from "../components/PaginationNav";
+import { StarRatingDisplay } from "../components/StarRatingDisplay";
 import { useListPagination } from "../hooks/useListPagination";
 import {
   DEFAULT_PAGE_SIZE,
@@ -104,6 +105,7 @@ export function RecipesPage() {
                     <div className={styles.itemMeta}>
                       {duration ? <span>{duration}</span> : null}
                       <span>{formatServings(recipe.servings)}</span>
+                      {recipe.rating ? <StarRatingDisplay stars={recipe.rating.stars} /> : null}
                     </div>
                     {recipe.dietary_tags.length > 0 ? (
                       <ul className={styles.tags} aria-label="Dietary tags">

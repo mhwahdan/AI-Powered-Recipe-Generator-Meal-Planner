@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { useBootstrapQuery } from "../api/bootstrap";
+import { refreshQueryPrefix } from "../api/cache";
 import {
   type ErrorBody,
   getMealPlanErrorMessage,
@@ -17,6 +18,7 @@ import {
   mealPlansListKeyPrefix,
   mealPlansPageQueryKey,
 } from "../api/mealPlans";
+import { statsQueryKey } from "../api/stats";
 import { Card } from "../components/Card";
 import { FormMessage } from "../components/FormMessage";
 import { MealPlanList } from "../components/MealPlanList";
@@ -142,6 +144,7 @@ export function MealPlansPage() {
     },
     onSucceeded(mealPlanId, jobId) {
       clearActiveJobInCache(jobId);
+      refreshQueryPrefix(queryClient, statsQueryKey);
       if (!mountedRef.current) {
         return;
       }

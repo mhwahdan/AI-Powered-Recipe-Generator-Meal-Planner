@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
+import { refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, isAbortError } from "../api/errors";
 import {
   type RecipeContent,
@@ -10,6 +11,7 @@ import {
   recipesListKeyPrefix,
   saveRecipe,
 } from "../api/recipes";
+import { statsQueryKey } from "../api/stats";
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
 import { RecipeDetails } from "./RecipeDetails";
@@ -59,7 +61,8 @@ export function GeneratedRecipeCard({ recipe }: GeneratedRecipeCardProps) {
         return;
       }
       queryClient.setQueryData(recipeDetailQueryKey(saved.id), saved);
-      void queryClient.invalidateQueries({ queryKey: recipesListKeyPrefix });
+      refreshQueryPrefix(queryClient, recipesListKeyPrefix);
+      refreshQueryPrefix(queryClient, statsQueryKey);
       if (!mountedRef.current) {
         return;
       }

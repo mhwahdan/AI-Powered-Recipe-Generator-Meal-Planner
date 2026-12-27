@@ -8,6 +8,8 @@ export const DEFAULT_SERVINGS = 2;
 export const DEFAULT_RECIPE_COUNT = 3;
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE = 10000;
+export const MAX_RATING_COMMENT_LENGTH = 1000;
+export const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
 export const RECIPE_CRITERIA_FIELDS = ["ingredients", "dietary_preferences", "servings"] as const;
 export type RecipeCriteriaField = (typeof RECIPE_CRITERIA_FIELDS)[number];
@@ -44,6 +46,22 @@ const LEADING_STEP_NUMBER_RE = /^(?:step\s+)?\d+(?:\s*[.):]|\s+-)\s+/i;
 
 export function formatDietLabel(diet: Diet): string {
   return DIET_LABELS[diet];
+}
+
+export function formatDietName(name: string): string {
+  return Object.hasOwn(DIET_LABELS, name) ? DIET_LABELS[name as Diet] : name;
+}
+
+export function formatStarOptionLabel(stars: number): string {
+  return stars === 1 ? "1 star" : `${stars} stars`;
+}
+
+export function formatStarRatingText(stars: number): string {
+  return `${stars} out of 5 stars`;
+}
+
+export function formatAverageRating(average: number | null): string {
+  return average === null ? "No ratings yet" : `${average.toFixed(1)} out of 5`;
 }
 
 export type IngredientCheckResult =

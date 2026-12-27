@@ -110,6 +110,16 @@ def assert_matches_schema(
             assert value <= schema["maximum"], f"{location}: {value} > {schema['maximum']}"
         return
 
+    if expected_type == "number":
+        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+            f"{location}: expected number, got {value!r}"
+        )
+        if "minimum" in schema:
+            assert value >= schema["minimum"], f"{location}: {value} < {schema['minimum']}"
+        if "maximum" in schema:
+            assert value <= schema["maximum"], f"{location}: {value} > {schema['maximum']}"
+        return
+
     if expected_type == "boolean":
         assert isinstance(value, bool), f"{location}: expected boolean, got {value!r}"
         return

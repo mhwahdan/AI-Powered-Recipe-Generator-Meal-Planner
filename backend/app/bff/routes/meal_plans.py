@@ -78,13 +78,15 @@ def bff_get_meal_plans_page(
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> MealPlansView:
+    # Read the active job before the plans list: if a job finishes between the two
+    # reads, the page still gets the job and the new plan instead of neither.
+    active_job_res = request_core_api(user_api, "GET", "/api/jobs/active")
     plans_res = request_core_api(
         user_api,
         "GET",
         "/api/meal-plans",
         params={"page": page, "page_size": page_size},
     )
-    active_job_res = request_core_api(user_api, "GET", "/api/jobs/active")
     return build_meal_plans_view(plans_res.data, active_job_res.data)
 
 

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
+import { isSameSignedInUser, refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, isNotFoundError, isRecipeInUseError } from "../api/errors";
 import {
   deleteRecipe,
@@ -10,11 +11,13 @@ import {
   recipeDetailQueryKey,
   recipesListKeyPrefix,
 } from "../api/recipes";
+import { statsQueryKey } from "../api/stats";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FormMessage } from "../components/FormMessage";
 import { RecipeDetails } from "../components/RecipeDetails";
+import { RecipeRatingForm } from "../components/RecipeRatingForm";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { isValidUuid } from "../recipes/format";
 import styles from "./RecipeDetailPage.module.css";
@@ -32,9 +35,15 @@ function getReturnListPath(state: unknown): string {
   return "/recipes";
 }
 
-function RecipeNotFoundCard({ backTo }: { backTo: string }) {
+function RecipeNotFoundCard({
+  backTo,
+  headingRef,
+}: {
+  backTo: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <Card title="Recipe not found">
+    <Card title="Recipe not found" headingRef={headingRef}>
       <p>We couldn&apos;t find this recipe. It may have been deleted or doesn&apos;t exist.</p>
       <p>
         <Link to={backTo}>Back to saved recipes</Link>
@@ -52,8 +61,10 @@ export function RecipeDetailPage() {
   const returnTo = getReturnListPath(location.state);
   const isValidId = isValidUuid(recipeId);
   const [isDeleted, setIsDeleted] = useState(false);
+  const [notFoundRecipeId, setNotFoundRecipeId] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
+  const notFoundHeadingRef = useRef<HTMLHeadingElement>(null);
   const dialog = useConfirmDialog();
 
   useEffect(() => {
@@ -76,7 +87,14 @@ export function RecipeDetailPage() {
     enabled: isValidId && !isDeleted,
   });
 
-  const isNotFound = !isValidId || (isError && isNotFoundError(error));
+  const isNotFound =
+    !isValidId || notFoundRecipeId === recipeId || (isError && isNotFoundError(error));
+
+  useEffect(() => {
+    if (notFoundRecipeId === recipeId) {
+      notFoundHeadingRef.current?.focus();
+    }
+  }, [notFoundRecipeId, recipeId]);
 
   useEffect(() => {
     if (isNotFound) {
@@ -88,20 +106,17 @@ export function RecipeDetailPage() {
     }
   }, [isNotFound, recipe]);
 
-  function finishDeleteAndLeave(deletedId: string) {
+  function finishDeleteAndLeave(deletedId: string, startedUserId: string | null) {
     const detailKey = recipeDetailQueryKey(deletedId);
     if (mountedRef.current) {
       setIsDeleted(true);
       dialog.completeConfirm();
     }
-    void queryClient.cancelQueries({ queryKey: detailKey });
-    queryClient.removeQueries({ queryKey: detailKey });
-    if (getBootstrapUser(queryClient) !== null) {
-      queryClient.removeQueries({ queryKey: recipesListKeyPrefix, type: "inactive" });
-      void queryClient.invalidateQueries({
-        queryKey: recipesListKeyPrefix,
-        refetchType: "active",
-      });
+    if (isSameSignedInUser(queryClient, startedUserId)) {
+      void queryClient.cancelQueries({ queryKey: detailKey });
+      queryClient.removeQueries({ queryKey: detailKey });
+      refreshQueryPrefix(queryClient, recipesListKeyPrefix);
+      refreshQueryPrefix(queryClient, statsQueryKey);
     }
     if (mountedRef.current) {
       void navigate(returnTo, { replace: true });
@@ -109,13 +124,14 @@ export function RecipeDetailPage() {
   }
 
   const deleteMutation = useMutation({
-    mutationFn: deleteRecipe,
-    onSuccess(_data, deletedId) {
-      finishDeleteAndLeave(deletedId);
+    mutationFn: ({ deletedId }: { deletedId: string; startedUserId: string | null }) =>
+      deleteRecipe(deletedId),
+    onSuccess(_data, { deletedId, startedUserId }) {
+      finishDeleteAndLeave(deletedId, startedUserId);
     },
-    onError(err, deletedId) {
+    onError(err, { deletedId, startedUserId }) {
       if (isNotFoundError(err)) {
-        finishDeleteAndLeave(deletedId);
+        finishDeleteAndLeave(deletedId, startedUserId);
         return;
       }
       if (!mountedRef.current) {
@@ -138,11 +154,14 @@ export function RecipeDetailPage() {
     if (!recipe || deleteMutation.isPending || !dialog.beginConfirm()) {
       return;
     }
-    deleteMutation.mutate(recipe.id);
+    deleteMutation.mutate({
+      deletedId: recipe.id,
+      startedUserId: getBootstrapUser(queryClient)?.id ?? null,
+    });
   }
 
   if (isNotFound) {
-    return <RecipeNotFoundCard backTo={returnTo} />;
+    return <RecipeNotFoundCard backTo={returnTo} headingRef={notFoundHeadingRef} />;
   }
 
   if (isPending || isDeleted) {
@@ -187,6 +206,13 @@ export function RecipeDetailPage() {
     <Card title={recipe.title}>
       <div className={styles.content}>
         <RecipeDetails recipe={recipe} headingLevel="h2" />
+
+        <RecipeRatingForm
+          key={recipe.id}
+          recipeId={recipe.id}
+          rating={recipe.rating}
+          onRecipeNotFound={() => setNotFoundRecipeId(recipe.id)}
+        />
 
         <div className={styles.actions}>
           <Button
