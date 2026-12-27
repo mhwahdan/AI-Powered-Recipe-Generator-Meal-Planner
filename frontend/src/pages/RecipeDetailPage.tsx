@@ -6,6 +6,7 @@ import { ApiError, getErrorMessage } from "../api/errors";
 import { deleteRecipe, getRecipe, recipeDetailQueryKey, recipesKeyPrefix } from "../api/recipes";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FormMessage } from "../components/FormMessage";
 import { RecipeDetails } from "../components/RecipeDetails";
 import { isValidUuid } from "../recipes/format";
@@ -50,12 +51,28 @@ export function RecipeDetailPage() {
 
   const [isDeleted, setIsDeleted] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteErrorFocusCount, setDeleteErrorFocusCount] = useState(0);
 
+  const mountedRef = useRef(true);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteErrorRef = useRef<HTMLDivElement>(null);
   const deletingRef = useRef(false);
   const completedDeleteRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (deleteErrorFocusCount > 0) {
+      deleteErrorRef.current?.focus();
+    }
+  }, [deleteErrorFocusCount]);
 
   const {
     data: recipe,
@@ -85,9 +102,12 @@ export function RecipeDetailPage() {
   function finishDeleteAndLeave() {
     completedDeleteRef.current = true;
     deletingRef.current = false;
-    setIsDeleted(true);
     void queryClient.cancelQueries({ queryKey: recipesKeyPrefix });
     queryClient.removeQueries({ queryKey: recipesKeyPrefix });
+    if (!mountedRef.current) {
+      return;
+    }
+    setIsDeleted(true);
     dialogRef.current?.close();
     void navigate(returnTo, { replace: true });
   }
@@ -103,7 +123,11 @@ export function RecipeDetailPage() {
         finishDeleteAndLeave();
         return;
       }
+      if (!mountedRef.current) {
+        return;
+      }
       setDeleteError(getErrorMessage(err));
+      setDeleteErrorFocusCount((count) => count + 1);
     },
   });
 
@@ -206,48 +230,22 @@ export function RecipeDetailPage() {
         </div>
       </div>
 
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="delete-recipe-dialog-title"
-        className={styles.dialog}
+      <ConfirmDialog
+        dialogRef={dialogRef}
+        cancelButtonRef={cancelButtonRef}
+        titleId="delete-recipe-dialog-title"
+        title="Delete recipe?"
+        message={`Delete "${recipe.title}"? This can't be undone.`}
+        confirmLabel="Delete recipe"
+        loadingLabel="Deleting..."
+        isBusy={isDeleting}
+        error={deleteError}
+        errorRef={deleteErrorRef}
+        onConfirm={handleConfirmDelete}
+        onRequestClose={closeDeleteDialog}
         onCancel={handleDialogCancel}
         onClose={handleDialogClose}
-      >
-        <div className={styles.dialogBody}>
-          <h2 id="delete-recipe-dialog-title" className={styles.dialogTitle}>
-            Delete recipe?
-          </h2>
-          <p className={styles.dialogText}>
-            Delete &ldquo;{recipe.title}&rdquo;? This can&apos;t be undone.
-          </p>
-
-          {deleteError ? <FormMessage variant="error">{deleteError}</FormMessage> : null}
-
-          <div className={styles.dialogActions}>
-            <Button
-              type="button"
-              variant="secondary"
-              fullWidth={false}
-              buttonRef={cancelButtonRef}
-              disabled={isDeleting}
-              onClick={closeDeleteDialog}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              fullWidth={false}
-              disabled={isDeleting}
-              loading={isDeleting}
-              loadingLabel="Deleting..."
-              onClick={handleConfirmDelete}
-            >
-              Delete recipe
-            </Button>
-          </div>
-        </div>
-      </dialog>
+      />
     </Card>
   );
 }

@@ -7,6 +7,7 @@ export interface ButtonProps {
   variant?: "primary" | "secondary" | "danger";
   fullWidth?: boolean;
   disabled?: boolean;
+  ariaDisabled?: boolean;
   loading?: boolean;
   loadingLabel?: string;
   buttonRef?: Ref<HTMLButtonElement>;
@@ -20,6 +21,7 @@ export function Button({
   variant = "primary",
   fullWidth = true,
   disabled = false,
+  ariaDisabled = false,
   loading = false,
   loadingLabel,
   buttonRef,
@@ -42,6 +44,7 @@ export function Button({
       type={type}
       className={`${styles.button} ${variantClass} ${widthClass}`}
       disabled={isDisabled}
+      aria-disabled={ariaDisabled && !isDisabled ? true : undefined}
       aria-busy={loading ? true : undefined}
       aria-label={ariaLabel}
       onClick={onClick}
