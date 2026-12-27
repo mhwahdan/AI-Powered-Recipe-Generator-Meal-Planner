@@ -1,14 +1,17 @@
-import type { MouseEventHandler, ReactNode } from "react";
+import type { MouseEventHandler, ReactNode, Ref } from "react";
 
 import styles from "./Button.module.css";
 
 export interface ButtonProps {
   type?: "button" | "submit" | "reset";
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger";
   fullWidth?: boolean;
   disabled?: boolean;
+  ariaDisabled?: boolean;
   loading?: boolean;
   loadingLabel?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+  ariaLabel?: string;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   children: ReactNode;
 }
@@ -18,21 +21,32 @@ export function Button({
   variant = "primary",
   fullWidth = true,
   disabled = false,
+  ariaDisabled = false,
   loading = false,
   loadingLabel,
+  buttonRef,
+  ariaLabel,
   onClick,
   children,
 }: ButtonProps) {
-  const variantClass = variant === "secondary" ? styles.secondary : styles.primary;
+  const variantClass =
+    variant === "secondary"
+      ? styles.secondary
+      : variant === "danger"
+        ? styles.danger
+        : styles.primary;
   const widthClass = fullWidth ? styles.fullWidth : styles.autoWidth;
   const isDisabled = disabled || loading;
 
   return (
     <button
+      ref={buttonRef}
       type={type}
       className={`${styles.button} ${variantClass} ${widthClass}`}
       disabled={isDisabled}
+      aria-disabled={ariaDisabled && !isDisabled ? true : undefined}
       aria-busy={loading ? true : undefined}
+      aria-label={ariaLabel}
       onClick={onClick}
     >
       {loading ? <span className={styles.spinner} aria-hidden="true" /> : null}

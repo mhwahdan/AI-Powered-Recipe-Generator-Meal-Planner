@@ -1,4 +1,4 @@
-import type { ChangeEvent, Ref } from "react";
+import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent, Ref } from "react";
 
 import styles from "./FormField.module.css";
 
@@ -6,10 +6,16 @@ export interface FormFieldProps {
   id: string;
   name: string;
   label: string;
-  type: "email" | "password" | "text";
-  autoComplete: string;
+  type: "email" | "password" | "text" | "number";
+  autoComplete?: string;
+  inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
   value: string;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   hint?: string;
   error?: string;
   required?: boolean;
@@ -22,8 +28,14 @@ export function FormField({
   label,
   type,
   autoComplete,
+  inputMode,
+  min,
+  max,
+  step,
+  disabled,
   value,
   onChange,
+  onKeyDown,
   hint,
   error,
   required,
@@ -49,8 +61,14 @@ export function FormField({
         name={name}
         type={type}
         autoComplete={autoComplete}
+        inputMode={inputMode}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
         value={value}
         onChange={onChange}
+        onKeyDown={onKeyDown}
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}

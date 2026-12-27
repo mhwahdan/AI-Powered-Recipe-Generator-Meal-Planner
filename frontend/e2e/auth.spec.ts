@@ -8,7 +8,7 @@ test("AC-UI-01: demo account sign-in persists across reload and sign-out works",
   const emailField = page.getByLabel("Email");
   const passwordField = page.getByLabel("Password");
   const signInHeading = page.getByRole("heading", { name: "Sign in", level: 1 });
-  const welcomeHeading = page.getByRole("heading", { name: "Welcome to Meal Planner", level: 1 });
+  const welcomeHeading = page.getByRole("heading", { name: "Generate recipes", level: 1 });
   const demoButton = page.getByRole("button", { name: "Try the demo account" });
   const signOutButton = page.getByRole("button", { name: "Sign out" });
   const header = page.getByRole("banner");

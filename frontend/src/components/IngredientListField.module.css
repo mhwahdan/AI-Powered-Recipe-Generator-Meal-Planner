@@ -1,0 +1,94 @@
+.ingredientSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ingredientRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ingredientInputWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.addButtonWrap {
+  display: flex;
+  align-items: flex-start;
+}
+
+.chipList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  background-color: var(--color-primary-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.chipText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chipRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chipRemove:hover:not(:disabled) {
+  background-color: var(--color-surface);
+  border-color: var(--color-border-input);
+  color: var(--color-error-text);
+}
+
+.chipRemove:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.chipRemove:disabled {
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+@media (min-width: 640px) {
+  .ingredientRow {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .addButtonWrap {
+    padding-top: 3.125rem;
+  }
+}

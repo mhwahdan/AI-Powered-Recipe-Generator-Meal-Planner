@@ -23,9 +23,11 @@ import { AppLayout } from "./components/AppLayout";
 import { AuthCard } from "./components/AuthCard";
 import { Button } from "./components/Button";
 import { FormMessage } from "./components/FormMessage";
-import { HomePage } from "./pages/HomePage";
+import { GeneratePage } from "./pages/GeneratePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RecipeDetailPage } from "./pages/RecipeDetailPage";
+import { RecipesPage } from "./pages/RecipesPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { buildAuthPath, getNextFromSearch } from "./routing/safeNext";
 import styles from "./App.module.css";
@@ -159,7 +161,9 @@ function BootstrapGate() {
           <Route path="/register" element={<RegisterPage />} />
         </Route>
         <Route element={<RequireAuth />}>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<GeneratePage />} />
+          <Route path="/recipes" element={<RecipesPage />} />
+          <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
