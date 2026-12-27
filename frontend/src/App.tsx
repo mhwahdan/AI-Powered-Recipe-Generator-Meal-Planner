@@ -25,6 +25,8 @@ import { Button } from "./components/Button";
 import { FormMessage } from "./components/FormMessage";
 import { GeneratePage } from "./pages/GeneratePage";
 import { LoginPage } from "./pages/LoginPage";
+import { MealPlanDetailPage } from "./pages/MealPlanDetailPage";
+import { MealPlansPage } from "./pages/MealPlansPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { RecipeDetailPage } from "./pages/RecipeDetailPage";
 import { RecipesPage } from "./pages/RecipesPage";
@@ -164,6 +166,8 @@ function BootstrapGate() {
           <Route path="/" element={<GeneratePage />} />
           <Route path="/recipes" element={<RecipesPage />} />
           <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
+          <Route path="/meal-plans" element={<MealPlansPage />} />
+          <Route path="/meal-plans/:planId" element={<MealPlanDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

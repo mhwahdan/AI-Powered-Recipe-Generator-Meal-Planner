@@ -77,6 +77,14 @@ export function useFormErrors<TField extends string>(fields: readonly TField[]) 
     setFormError(null);
   }
 
+  function showFormError(message: string): void {
+    submittingRef.current = false;
+    setFieldErrors({});
+    setFormError(message);
+    errorFocusTargetRef.current = { kind: "form" };
+    setErrorFocusCount((count) => count + 1);
+  }
+
   function handleError(
     error: unknown,
     knownFields: readonly TField[] = fields,
@@ -107,6 +115,7 @@ export function useFormErrors<TField extends string>(fields: readonly TField[]) 
     finishSubmit,
     setFieldError,
     clearErrors,
+    showFormError,
     handleError,
   };
 }

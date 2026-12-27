@@ -10,7 +10,7 @@ from app.bff.access import PUBLIC_BFF_ENDPOINTS, require_session
 from app.bff.auth import SESSION_COOKIE_NAME
 from app.bff.clients import AuthClient, CoreApiClient
 from app.bff.origin import OriginCheckMiddleware
-from app.bff.routes import auth_router, recipes_router, system_router
+from app.bff.routes import auth_router, meal_plans_router, recipes_router, system_router
 from app.bff.sessions import SessionStore, SessionStoreError
 from app.bff.settings import BffSettings, get_bff_settings
 from app.shared.errors import (
@@ -106,6 +106,7 @@ def create_app(*, settings: BffSettings | None = None) -> FastAPI:
     app.include_router(system_router)
     app.include_router(auth_router)
     app.include_router(recipes_router)
+    app.include_router(meal_plans_router)
     return app
 
 

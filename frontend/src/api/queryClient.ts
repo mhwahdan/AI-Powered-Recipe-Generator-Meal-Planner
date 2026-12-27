@@ -12,12 +12,12 @@ export function setNotAuthenticatedHandler(handler: NotAuthenticatedHandler | nu
   notAuthenticatedHandler = handler;
 }
 
-function handleQueryOrMutationError(client: QueryClient, error: unknown): void {
+export function handleNotAuthenticatedError(client: QueryClient, error: unknown): boolean {
   if (!(error instanceof ApiError) || error.code !== "not_authenticated") {
-    return;
+    return false;
   }
   if (handlingNotAuthenticated || getBootstrapUser(client) === null) {
-    return;
+    return false;
   }
   handlingNotAuthenticated = true;
   try {
@@ -26,18 +26,19 @@ function handleQueryOrMutationError(client: QueryClient, error: unknown): void {
   } finally {
     handlingNotAuthenticated = false;
   }
+  return true;
 }
 
 export function createQueryClient(): QueryClient {
   const client = new QueryClient({
     queryCache: new QueryCache({
       onError(error) {
-        handleQueryOrMutationError(client, error);
+        handleNotAuthenticatedError(client, error);
       },
     }),
     mutationCache: new MutationCache({
       onError(error) {
-        handleQueryOrMutationError(client, error);
+        handleNotAuthenticatedError(client, error);
       },
     }),
     defaultOptions: {

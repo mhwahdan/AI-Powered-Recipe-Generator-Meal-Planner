@@ -289,3 +289,83 @@ test("REC-21: delayed delete after leaving the recipe page clears cache without 
     await deleteRecipes(page, createdIds);
   }
 });
+
+test("REC-21: delayed delete refreshes the recipes list on screen without requesting the deleted recipe", async ({
+  page,
+}) => {
+  const createdIds: string[] = [];
+  await signInAsDemo(page);
+
+  try {
+    const title = `Delayed Delete Refresh ${Date.now()}`;
+    const recipeId = await createRecipe(page, title);
+    createdIds.push(recipeId);
+
+    await page.goto("/recipes");
+    const targetLink = recipeLinkById(page, recipeId);
+    await expect(targetLink).toBeVisible();
+    await targetLink.click();
+
+    await expect(page).toHaveURL(`/recipes/${recipeId}`);
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+
+    let deleteHasStarted = false;
+    let detailGetsAfterDelete = 0;
+    let markDeleteStarted!: () => void;
+    let releaseDelete!: () => void;
+    const deleteStarted = new Promise<void>((resolve) => {
+      markDeleteStarted = resolve;
+    });
+    const deleteRelease = new Promise<void>((resolve) => {
+      releaseDelete = resolve;
+    });
+
+    await page.route(`**/bff/recipes/${recipeId}`, async (route) => {
+      const method = route.request().method();
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === `/bff/recipes/${recipeId}` && method === "DELETE") {
+        deleteHasStarted = true;
+        markDeleteStarted();
+        await deleteRelease;
+      } else if (deleteHasStarted && pathname === `/bff/recipes/${recipeId}` && method === "GET") {
+        detailGetsAfterDelete += 1;
+      }
+      await route.continue();
+    });
+
+    await page.getByRole("button", { name: "Delete" }).click();
+    const confirmDialog = page.getByRole("dialog", { name: "Delete recipe?" });
+    await expect(confirmDialog).toBeVisible();
+    await confirmDialog.getByRole("button", { name: "Delete recipe" }).click();
+    await deleteStarted;
+
+    const initialListLoaded = page.waitForResponse((res) => {
+      const url = new URL(res.url());
+      return res.request().method() === "GET" && url.pathname === "/bff/recipes";
+    });
+    await page.goBack();
+    const initialListResponse = await initialListLoaded;
+    expect(initialListResponse.status()).toBe(200);
+    await expect(page).toHaveURL(/\/recipes(\?|$)/);
+    await expect(recipeLinkById(page, recipeId)).toBeVisible();
+
+    const deleteDone = page.waitForResponse(
+      (res) =>
+        res.request().method() === "DELETE" &&
+        new URL(res.url()).pathname === `/bff/recipes/${recipeId}`,
+    );
+    const listRefreshed = page.waitForResponse((res) => {
+      const url = new URL(res.url());
+      return res.request().method() === "GET" && url.pathname === "/bff/recipes";
+    });
+    releaseDelete();
+    expect((await deleteDone).status()).toBe(204);
+    expect((await listRefreshed).status()).toBe(200);
+
+    await expect(page).toHaveURL(/\/recipes(\?|$)/);
+    await expect(recipeLinkById(page, recipeId)).toHaveCount(0);
+    expect(detailGetsAfterDelete).toBe(0);
+  } finally {
+    await deleteRecipes(page, createdIds);
+  }
+});

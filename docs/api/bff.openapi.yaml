@@ -280,7 +280,7 @@ paths:
   /bff/meal-plans/generate:
     post:
       operationId: bffGenerateMealPlan
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Start generating a weekly plan
       requestBody:
@@ -309,7 +309,7 @@ paths:
       - $ref: "#/components/parameters/JobId"
     get:
       operationId: bffGetJob
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Check a generation job
       responses:
@@ -325,7 +325,7 @@ paths:
   /bff/meal-plans:
     get:
       operationId: bffGetMealPlansPage
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: One page of saved plans, with the job in progress if any
       parameters:
@@ -345,7 +345,7 @@ paths:
       - $ref: "#/components/parameters/PlanId"
     get:
       operationId: bffGetMealPlanWeek
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Get one meal plan arranged by day
       responses:
@@ -359,7 +359,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: bffDeleteMealPlan
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Delete a meal plan
       responses:
@@ -376,7 +376,7 @@ paths:
       - $ref: "#/components/parameters/EntryId"
     post:
       operationId: bffCreateEntryRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Generate and save the full recipe for a planned meal
       responses:
@@ -394,7 +394,7 @@ paths:
         "504": { $ref: "#/components/responses/AiTimeout" }
     delete:
       operationId: bffUnlinkEntryRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Remove a recipe from a planned meal
       responses:

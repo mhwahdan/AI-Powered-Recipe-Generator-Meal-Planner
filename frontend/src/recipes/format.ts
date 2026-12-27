@@ -130,3 +130,17 @@ export function parsePageParam(rawPage: string | null): number {
   }
   return Math.min(parsed, MAX_PAGE);
 }
+
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+export function formatShortDate(isoTimestamp: string): string {
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  return shortDateFormatter.format(parsed);
+}

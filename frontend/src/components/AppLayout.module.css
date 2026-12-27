@@ -135,6 +135,12 @@
 }
 
 @media (min-width: 640px) {
+  .content {
+    padding: var(--space-8) var(--space-6);
+  }
+}
+
+@media (min-width: 820px) {
   .headerInner {
     flex-wrap: nowrap;
     padding: var(--space-4) var(--space-6);
@@ -154,9 +160,5 @@
   .email {
     flex: 0 1 auto;
     text-align: right;
-  }
-
-  .content {
-    padding: var(--space-8) var(--space-6);
   }
 }
