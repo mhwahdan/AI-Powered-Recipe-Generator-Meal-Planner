@@ -7,7 +7,10 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / "compose.yaml"
 COMPOSE_TEST_PATH = REPO_ROOT / "compose.test.yaml"
+COMPOSE_IMAGES_PATH = REPO_ROOT / "compose.images.yaml"
 ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
+
+IMAGE_PREFIX = "ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner"
 
 ENV_REF_RE = re.compile(r"\$\{([A-Z0-9_]+)(?::-[^}]*)?\}")
 ENV_DEF_RE = re.compile(r"^(?:#\s*)?([A-Z0-9_]+)=")
@@ -168,7 +171,67 @@ def test_compose_secrets_and_env_isolation() -> None:
 
 
 def test_env_example_documents_all_compose_variables() -> None:
-    referenced = _extract_env_refs(COMPOSE_PATH) | _extract_env_refs(COMPOSE_TEST_PATH)
+    referenced = (
+        _extract_env_refs(COMPOSE_PATH)
+        | _extract_env_refs(COMPOSE_TEST_PATH)
+        | _extract_env_refs(COMPOSE_IMAGES_PATH)
+    )
     documented = _extract_env_example_keys(ENV_EXAMPLE_PATH)
     missing = referenced - documented
     assert not missing, f"Variables missing from .env.example: {sorted(missing)}"
+
+
+def test_compose_images_override_covers_all_built_services_only() -> None:
+    """PUB-05: compose.images.yaml overrides image only for every built service."""
+    base = _load_compose(COMPOSE_PATH)
+    override = _load_compose(COMPOSE_IMAGES_PATH)
+
+    assert set(override.keys()) == {"services"}
+
+    built_services = {name for name, cfg in base["services"].items() if "build" in cfg}
+    assert built_services == {"setup", "api", "worker", "bff", "frontend"}
+    assert set(override["services"].keys()) == built_services
+
+    for name, cfg in override["services"].items():
+        assert set(cfg.keys()) == {"image"}, f"{name} must override only image (PUB-05)"
+        image: str = cfg["image"]
+        context = base["services"][name]["build"]["context"]
+        if context == "./backend":
+            expected_image = f"{IMAGE_PREFIX}/backend:${{IMAGE_TAG:-latest}}"
+        elif context == "./frontend":
+            expected_image = f"{IMAGE_PREFIX}/frontend:${{IMAGE_TAG:-latest}}"
+        else:
+            raise AssertionError(f"Unexpected build context for {name}: {context}")
+        assert image == expected_image
+        image_name = image.split(":", 1)[0]
+        assert image_name == image_name.lower()
+
+
+def test_compose_images_merged_config_preserves_compose_invariants() -> None:
+    """PUB-05: merging compose.images.yaml changes only image and defaults tag to latest."""
+    base = _load_compose(COMPOSE_PATH)
+    override = _load_compose(COMPOSE_IMAGES_PATH)
+
+    merged_services: dict[str, dict[str, Any]] = {}
+    for name, base_cfg in base["services"].items():
+        merged_cfg = dict(base_cfg)
+        if name in override["services"]:
+            merged_cfg.update(override["services"][name])
+        merged_services[name] = merged_cfg
+
+    for name, cfg in merged_services.items():
+        assert "image" in cfg, f"{name} must have an image after merging (PUB-05)"
+        non_image_merged = {k: v for k, v in cfg.items() if k != "image"}
+        non_image_base = {k: v for k, v in base["services"][name].items() if k != "image"}
+        assert non_image_merged == non_image_base
+
+    for name in override["services"]:
+        raw_image: str = merged_services[name]["image"]
+        default_resolved = ENV_REF_RE.sub(
+            lambda m: "latest" if m.group(1) == "IMAGE_TAG" else m.group(0), raw_image
+        )
+        version_resolved = ENV_REF_RE.sub(
+            lambda m: "v1.0.0" if m.group(1) == "IMAGE_TAG" else m.group(0), raw_image
+        )
+        assert default_resolved.endswith(":latest")
+        assert version_resolved.endswith(":v1.0.0")
