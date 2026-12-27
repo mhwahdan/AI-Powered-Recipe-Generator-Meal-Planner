@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
+import { getBootstrapUser } from "../api/bootstrap";
 import { getErrorMessage, isNotFoundError } from "../api/errors";
 import {
   deleteMealPlan,
   getMealPlanWeek,
   mealPlanDetailQueryKey,
-  mealPlansKeyPrefix,
+  mealPlansListKeyPrefix,
 } from "../api/mealPlans";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
@@ -85,21 +86,34 @@ export function MealPlanDetailPage() {
         : "Meal plan - Meal Planner";
   }, [isNotFound, plan]);
 
-  function finishDeleteAndLeave() {
-    void queryClient.cancelQueries({ queryKey: mealPlansKeyPrefix });
-    queryClient.removeQueries({ queryKey: mealPlansKeyPrefix });
-    if (!mountedRef.current) return;
-    setIsDeleted(true);
-    dialog.completeConfirm();
-    void navigate(returnTo, { replace: true });
+  function finishDeleteAndLeave(deletedId: string) {
+    const detailKey = mealPlanDetailQueryKey(deletedId);
+    if (mountedRef.current) {
+      setIsDeleted(true);
+      dialog.completeConfirm();
+    }
+    void queryClient.cancelQueries({ queryKey: detailKey });
+    queryClient.removeQueries({ queryKey: detailKey });
+    if (getBootstrapUser(queryClient) !== null) {
+      queryClient.removeQueries({ queryKey: mealPlansListKeyPrefix, type: "inactive" });
+      void queryClient.invalidateQueries({
+        queryKey: mealPlansListKeyPrefix,
+        refetchType: "active",
+      });
+    }
+    if (mountedRef.current) {
+      void navigate(returnTo, { replace: true });
+    }
   }
 
   const deleteMutation = useMutation({
     mutationFn: deleteMealPlan,
-    onSuccess: finishDeleteAndLeave,
-    onError(err) {
+    onSuccess(_data, deletedId) {
+      finishDeleteAndLeave(deletedId);
+    },
+    onError(err, deletedId) {
       if (isNotFoundError(err)) {
-        finishDeleteAndLeave();
+        finishDeleteAndLeave(deletedId);
         return;
       }
       if (mountedRef.current) dialog.failConfirm(getErrorMessage(err));

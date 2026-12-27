@@ -2,8 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
+import { getBootstrapUser } from "../api/bootstrap";
 import { getErrorMessage, isNotFoundError, isRecipeInUseError } from "../api/errors";
-import { deleteRecipe, getRecipe, recipeDetailQueryKey, recipesKeyPrefix } from "../api/recipes";
+import {
+  deleteRecipe,
+  getRecipe,
+  recipeDetailQueryKey,
+  recipesListKeyPrefix,
+} from "../api/recipes";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -82,25 +88,34 @@ export function RecipeDetailPage() {
     }
   }, [isNotFound, recipe]);
 
-  function finishDeleteAndLeave() {
-    void queryClient.cancelQueries({ queryKey: recipesKeyPrefix });
-    queryClient.removeQueries({ queryKey: recipesKeyPrefix });
-    if (!mountedRef.current) {
-      return;
+  function finishDeleteAndLeave(deletedId: string) {
+    const detailKey = recipeDetailQueryKey(deletedId);
+    if (mountedRef.current) {
+      setIsDeleted(true);
+      dialog.completeConfirm();
     }
-    setIsDeleted(true);
-    dialog.completeConfirm();
-    void navigate(returnTo, { replace: true });
+    void queryClient.cancelQueries({ queryKey: detailKey });
+    queryClient.removeQueries({ queryKey: detailKey });
+    if (getBootstrapUser(queryClient) !== null) {
+      queryClient.removeQueries({ queryKey: recipesListKeyPrefix, type: "inactive" });
+      void queryClient.invalidateQueries({
+        queryKey: recipesListKeyPrefix,
+        refetchType: "active",
+      });
+    }
+    if (mountedRef.current) {
+      void navigate(returnTo, { replace: true });
+    }
   }
 
   const deleteMutation = useMutation({
     mutationFn: deleteRecipe,
-    onSuccess() {
-      finishDeleteAndLeave();
+    onSuccess(_data, deletedId) {
+      finishDeleteAndLeave(deletedId);
     },
-    onError(err) {
+    onError(err, deletedId) {
       if (isNotFoundError(err)) {
-        finishDeleteAndLeave();
+        finishDeleteAndLeave(deletedId);
         return;
       }
       if (!mountedRef.current) {

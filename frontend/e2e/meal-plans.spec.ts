@@ -262,3 +262,98 @@ test("PLAN-25: deleting a recipe used in a plan explains how to remove it and wo
     await cleanupMealPlanArtifacts(page, created);
   }
 });
+
+test("PLAN-23: delayed delete refreshes the meal plans list on screen without requesting the deleted plan", async ({
+  page,
+}) => {
+  const created = { jobIds: [] as string[], planIds: [] as string[], recipeIds: [] as string[] };
+  await signInAsDemo(page);
+
+  try {
+    await waitForNoActiveJob(page);
+
+    const genRes = await page.request.post("/bff/meal-plans/generate", {
+      data: { dietary_preferences: ["vegetarian"], servings: 2 },
+    });
+    expect(genRes.status()).toBe(202);
+    const job = (await genRes.json()) as JobResponse;
+    created.jobIds.push(job.id);
+
+    const finishedJob = await waitForJobResult(page, job.id);
+    expect(finishedJob.status).toBe("succeeded");
+    expect(finishedJob.meal_plan_id).toBeTruthy();
+    const planId = finishedJob.meal_plan_id ?? "";
+    created.planIds.push(planId);
+
+    const planLink = page
+      .getByRole("main")
+      .getByRole("link")
+      .and(page.locator(`a[href="/meal-plans/${planId}"]`));
+
+    await page.goto("/meal-plans");
+    await expect(planLink).toBeVisible();
+    await planLink.click();
+
+    await expect(page).toHaveURL(`/meal-plans/${planId}`);
+    await expect(page.getByRole("heading", { name: "Day 1", level: 2 })).toBeVisible();
+
+    let deleteHasStarted = false;
+    let detailGetsAfterDelete = 0;
+    let markDeleteStarted!: () => void;
+    let releaseDelete!: () => void;
+    const deleteStarted = new Promise<void>((resolve) => {
+      markDeleteStarted = resolve;
+    });
+    const deleteRelease = new Promise<void>((resolve) => {
+      releaseDelete = resolve;
+    });
+
+    await page.route(`**/bff/meal-plans/${planId}`, async (route) => {
+      const method = route.request().method();
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === `/bff/meal-plans/${planId}` && method === "DELETE") {
+        deleteHasStarted = true;
+        markDeleteStarted();
+        await deleteRelease;
+      } else if (deleteHasStarted && pathname === `/bff/meal-plans/${planId}` && method === "GET") {
+        detailGetsAfterDelete += 1;
+      }
+      await route.continue();
+    });
+
+    await page.getByRole("button", { name: "Delete plan" }).click();
+    const confirmDialog = page.getByRole("dialog", { name: "Delete meal plan?" });
+    await expect(confirmDialog).toBeVisible();
+    await confirmDialog.getByRole("button", { name: "Delete plan" }).click();
+    await deleteStarted;
+
+    const initialListLoaded = page.waitForResponse((res) => {
+      const url = new URL(res.url());
+      return res.request().method() === "GET" && url.pathname === "/bff/meal-plans";
+    });
+    await page.goBack();
+    const initialListResponse = await initialListLoaded;
+    expect(initialListResponse.status()).toBe(200);
+    await expect(page).toHaveURL(/\/meal-plans(\?|$)/);
+    await expect(planLink).toBeVisible();
+
+    const deleteDone = page.waitForResponse(
+      (res) =>
+        res.request().method() === "DELETE" &&
+        new URL(res.url()).pathname === `/bff/meal-plans/${planId}`,
+    );
+    const listRefreshed = page.waitForResponse((res) => {
+      const url = new URL(res.url());
+      return res.request().method() === "GET" && url.pathname === "/bff/meal-plans";
+    });
+    releaseDelete();
+    expect((await deleteDone).status()).toBe(204);
+    expect((await listRefreshed).status()).toBe(200);
+
+    await expect(page).toHaveURL(/\/meal-plans(\?|$)/);
+    await expect(planLink).toHaveCount(0);
+    expect(detailGetsAfterDelete).toBe(0);
+  } finally {
+    await cleanupMealPlanArtifacts(page, created);
+  }
+});
