@@ -124,6 +124,8 @@ services:
       # Empty by default, which enables sample mode (GEN-06).
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      DAILY_GENERATION_LIMIT: ${DAILY_GENERATION_LIMIT:-40}
+      DEMO_DAILY_GENERATION_LIMIT: ${DEMO_DAILY_GENERATION_LIMIT:-20}
       REDIS_URL: redis://redis:6379/0
     networks:
       - web

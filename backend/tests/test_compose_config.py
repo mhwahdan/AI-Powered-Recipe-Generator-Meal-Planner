@@ -115,6 +115,20 @@ def test_compose_secrets_and_env_isolation() -> None:
     ]
     assert gemini_model_services == ["api", "worker"]
 
+    daily_limit_services = [
+        name
+        for name, cfg in services.items()
+        if "DAILY_GENERATION_LIMIT" in cfg.get("environment", {})
+    ]
+    assert daily_limit_services == ["api"]
+
+    demo_daily_limit_services = [
+        name
+        for name, cfg in services.items()
+        if "DEMO_DAILY_GENERATION_LIMIT" in cfg.get("environment", {})
+    ]
+    assert demo_daily_limit_services == ["api"]
+
     assert services["api"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
     assert services["worker"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
     assert services["worker"]["environment"]["DB_USER"] == "app"
