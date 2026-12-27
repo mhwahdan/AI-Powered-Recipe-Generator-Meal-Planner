@@ -7,134 +7,29 @@ server with recorded answers, so nothing here calls the internet.
 import asyncio
 import json
 import logging
-import socket
-import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import pytest
-import uvicorn
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
-from app.recipe_tools.main import create_app
 from app.recipe_tools.settings import RecipeToolsSettings, get_recipe_tools_settings
+from tests.recipe_tools_helpers import (
+    TEST_KEY,
+    FakeMealDb,
+    matches,
+    recorded_recipe,
+    running_recipe_tools_server,
+)
 
-TEST_KEY = "secret-test-key"
-
-
-def _recorded_recipe(**changes: object) -> dict[str, object]:
-    """One lookup answer in TheMealDB's format: 20 numbered slots, blank or null when unused."""
-    recipe: dict[str, object] = {
-        "idMeal": "52772",
-        "strMeal": " Test Chicken Casserole ",
-        "strCategory": "Chicken",
-        "strTags": "Meat,Casserole",
-        "strInstructions": "Heat the oven.\r\nBake the chicken.",
-        "strMealThumb": "https://www.themealdb.com/images/test.jpg",
-        "strSource": "https://evil.example/recipe",
-    }
-    for slot in range(1, 21):
-        recipe[f"strIngredient{slot}"] = "" if slot <= 15 else None
-        recipe[f"strMeasure{slot}"] = " " if slot <= 15 else None
-    recipe |= {
-        "strIngredient1": "chicken breasts",
-        "strMeasure1": "2",
-        "strIngredient2": "  ",
-        "strMeasure2": "1 cup",
-        "strIngredient3": "soy sauce ",
-        "strMeasure3": " 3/4 cup ",
-        "strIngredient4": "salt",
-        "strMeasure4": "",
-        "strIngredient16": "rice",
-        "strMeasure16": None,
-    }
-    return recipe | changes
-
-
-def _matches(count: int) -> list[dict[str, object]]:
-    return [
-        {
-            "strMeal": f"Chicken dish {n}",
-            "strMealThumb": "https://x/y.jpg",
-            "idMeal": str(50000 + n),
-        }
-        for n in range(count)
-    ]
-
-
-class FakeMealDb:
-    """Local stand-in for TheMealDB that records requests and sends one prepared answer."""
-
-    def __init__(self) -> None:
-        self.status = 200
-        self.body: bytes = b'{"meals": null}'
-        self.headers: dict[str, str] = {}
-        self.seconds_per_byte = 0.0
-        self.paths: list[str] = []
-        fake = self
-
-        class _Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                fake.paths.append(self.path)
-                self.send_response(fake.status)
-                for name, value in fake.headers.items():
-                    self.send_header(name, value)
-                self.send_header("Content-Length", str(len(fake.body)))
-                self.end_headers()
-                try:
-                    if not fake.seconds_per_byte:
-                        self.wfile.write(fake.body)
-                        return
-                    for position in range(len(fake.body)):
-                        self.wfile.write(fake.body[position : position + 1])
-                        self.wfile.flush()
-                        time.sleep(fake.seconds_per_byte)
-                except OSError:
-                    return  # The client gave up, which the slow test expects.
-
-            def log_message(self, _format: str, *_args: object) -> None:
-                return
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self._server.daemon_threads = True
-        self.url = f"http://127.0.0.1:{self._server.server_address[1]}/api/json/v1"
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
-
-    def answer(self, meals: object) -> None:
-        self.body = json.dumps({"meals": meals}).encode()
-
-    def query(self) -> dict[str, list[str]]:
-        return parse_qs(urlsplit(self.paths[-1]).query)
-
-    def stop(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
-
-
-@contextmanager
-def _running_server(settings: RecipeToolsSettings) -> Iterator[str]:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(create_app(settings), log_config=None))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        thread.start()
-        deadline = time.monotonic() + 10
-        while not server.started and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert server.started
-        try:
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            thread.join(timeout=10)
+_recorded_recipe = recorded_recipe
+_matches = matches
+_running_server = running_recipe_tools_server
 
 
 @pytest.fixture

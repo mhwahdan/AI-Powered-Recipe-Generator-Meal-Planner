@@ -548,10 +548,48 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
     "bad_value",
     [
         "{not-json",
-        json.dumps({"v": 999, "recipes": []}),
+        json.dumps({"v": 999, "recipes": [], "inspired_by": []}),
+        # Old v1 cache entry without inspired_by must be safely ignored after version bump.
         json.dumps(
             {
                 "v": 1,
+                "recipes": [
+                    {
+                        "title": "Old Cached Recipe",
+                        "instructions": "Cook.",
+                        "ingredients": [{"name": "lentils", "quantity": "1 cup"}],
+                        "dietary_tags": ["vegan"],
+                        "servings": 2,
+                        "total_minutes": 20,
+                    }
+                ],
+            }
+        ),
+        json.dumps(
+            {
+                "v": 2,
+                "recipes": [
+                    {
+                        "title": "Bad Inspiration Entry",
+                        "instructions": "Cook.",
+                        "ingredients": [{"name": "lentils", "quantity": "1 cup"}],
+                        "dietary_tags": ["vegan"],
+                        "servings": 2,
+                        "total_minutes": 20,
+                    }
+                ],
+                "inspired_by": [
+                    {
+                        "source_id": "1",
+                        "title": "Evil",
+                        "url": "https://evil.example/meal/1",
+                    }
+                ],
+            }
+        ),
+        json.dumps(
+            {
+                "v": 2,
                 "recipes": [
                     {
                         "title": "Wrong Servings",
@@ -562,11 +600,12 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
                         "total_minutes": 20,
                     }
                 ],
+                "inspired_by": [],
             }
         ),
         json.dumps(
             {
-                "v": 1,
+                "v": 2,
                 "recipes": [
                     {
                         "title": "Vegan Chicken Trap",
@@ -577,6 +616,7 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
                         "total_minutes": 20,
                     }
                 ],
+                "inspired_by": [],
             }
         ),
     ],

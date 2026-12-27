@@ -9,12 +9,18 @@ from redis.exceptions import RedisError
 
 from app.ai.dietary import recipe_passes_dietary_check
 from app.api.daily_limit import RedisUnavailableError
-from app.shared.schemas import GenerateRecipesRequest, RecipeContent
+from app.shared.schemas import (
+    MAX_INSPIRATION_ITEMS,
+    GeneratedRecipes,
+    GenerateRecipesRequest,
+    Inspiration,
+    RecipeContent,
+)
 
 logger = logging.getLogger(__name__)
 
 RECIPE_CACHE_KEY_PREFIX = "recipe_cache:"
-RECIPE_CACHE_VERSION = 1
+RECIPE_CACHE_VERSION = 2
 RECIPE_CACHE_TTL_SECONDS = 24 * 60 * 60
 
 
@@ -50,7 +56,7 @@ def build_recipe_cache_key(request: GenerateRecipesRequest, *, model: str) -> st
 def _parse_and_validate_cached(
     raw: str,
     request: GenerateRecipesRequest,
-) -> list[RecipeContent] | None:
+) -> GeneratedRecipes | None:
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
@@ -59,6 +65,9 @@ def _parse_and_validate_cached(
         return None
     raw_recipes = payload.get("recipes")
     if not isinstance(raw_recipes, list) or not (1 <= len(raw_recipes) <= request.count):
+        return None
+    raw_inspired_by = payload.get("inspired_by")
+    if not isinstance(raw_inspired_by, list) or len(raw_inspired_by) > MAX_INSPIRATION_ITEMS:
         return None
 
     expected_diets = set(request.dietary_preferences)
@@ -78,7 +87,17 @@ def _parse_and_validate_cached(
         if not recipe_passes_dietary_check(recipe, ordered_diets):
             return None
         validated.append(recipe.model_copy(update={"dietary_tags": ordered_diets}))
-    return validated
+
+    validated_inspired_by: list[Inspiration] = []
+    for item in raw_inspired_by:
+        if not isinstance(item, dict):
+            return None
+        try:
+            validated_inspired_by.append(Inspiration.model_validate(item))
+        except ValidationError:
+            return None
+
+    return GeneratedRecipes(recipes=validated, inspired_by=validated_inspired_by)
 
 
 class RecipeCache:
@@ -95,8 +114,8 @@ class RecipeCache:
         self._client = client
         self._ttl_seconds = ttl_seconds
 
-    def get(self, request: GenerateRecipesRequest, *, model: str) -> list[RecipeContent] | None:
-        """Read and validate a cached recipe list; return None on miss or invalid entry."""
+    def get(self, request: GenerateRecipesRequest, *, model: str) -> GeneratedRecipes | None:
+        """Read and validate a cached recipe result; return None on miss or invalid entry."""
         key = build_recipe_cache_key(request, model=model)
         try:
             raw = self._client.get(key)
@@ -105,28 +124,29 @@ class RecipeCache:
         if raw is None or not isinstance(raw, str):
             return None
 
-        recipes = _parse_and_validate_cached(raw, request)
-        if recipes is None:
+        result = _parse_and_validate_cached(raw, request)
+        if result is None:
             logger.warning("Ignoring invalid or outdated recipe cache entry")
             return None
-        logger.info("Recipe cache hit model=%s count=%d", model.strip(), len(recipes))
-        return recipes
+        logger.info("Recipe cache hit model=%s count=%d", model.strip(), len(result.recipes))
+        return result
 
     def set(
         self,
         request: GenerateRecipesRequest,
         *,
         model: str,
-        recipes: list[RecipeContent],
+        result: GeneratedRecipes,
     ) -> None:
-        """Persist a non-empty validated recipe list in Redis with a 24-hour expiry."""
-        if not recipes:
+        """Persist a non-empty validated recipe result in Redis with a 24-hour expiry."""
+        if not result.recipes:
             return
         key = build_recipe_cache_key(request, model=model)
         payload = json.dumps(
             {
                 "v": RECIPE_CACHE_VERSION,
-                "recipes": [recipe.model_dump(mode="json") for recipe in recipes],
+                "recipes": [recipe.model_dump(mode="json") for recipe in result.recipes],
+                "inspired_by": [item.model_dump(mode="json") for item in result.inspired_by],
             },
             ensure_ascii=False,
         )

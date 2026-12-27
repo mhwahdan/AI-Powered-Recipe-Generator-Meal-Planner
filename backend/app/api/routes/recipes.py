@@ -25,6 +25,7 @@ from app.api.dependencies import (
     map_ai_error,
 )
 from app.api.recipe_cache import RecipeCache
+from app.api.recipe_search import search_inspiration_recipes
 from app.api.settings import ApiSettings
 from app.domain import RecipeInUseError, RecipeNotFoundError
 from app.domain import delete_recipe as delete_saved_recipe
@@ -37,6 +38,7 @@ from app.shared.errors import AppError, Error
 from app.shared.schemas import (
     GeneratedRecipes,
     GenerateRecipesRequest,
+    Inspiration,
     Rating,
     RatingInput,
     Recipe,
@@ -94,7 +96,7 @@ async def generate_recipes(
             recipes = await generator.generate_recipes(payload)
         except AiError as exc:
             raise map_ai_error(exc) from None
-        return GeneratedRecipes(recipes=recipes)
+        return GeneratedRecipes(recipes=recipes, inspired_by=[])
 
     redis_unavailable = False
     if not payload.fresh:
@@ -109,7 +111,7 @@ async def generate_recipes(
             redis_unavailable = True
             cached = None
         if cached is not None:
-            return GeneratedRecipes(recipes=cached)
+            return cached
 
     if not redis_unavailable:
         try:
@@ -129,15 +131,34 @@ async def generate_recipes(
             if not allowed:
                 raise daily_limit_error()
 
+    inspiration_recipes = (
+        await search_inspiration_recipes(
+            settings.recipe_tools_url,
+            payload.ingredients,
+            timeout_seconds=settings.recipe_search_timeout_seconds,
+        )
+        if settings.recipe_tools_url and payload.ingredients
+        else []
+    )
+
     try:
-        recipes = await generator.generate_recipes(payload)
+        recipes = await generator.generate_recipes(payload, inspiration_recipes)
     except AiError as exc:
         raise map_ai_error(exc) from None
+
+    # Build inspired_by strictly from the recipes actually passed to the prompt (MCP-09).
+    result = GeneratedRecipes(
+        recipes=recipes,
+        inspired_by=[
+            Inspiration(source_id=item.recipe_id, title=item.title, url=item.url)
+            for item in inspiration_recipes
+        ],
+    )
 
     if not redis_unavailable:
         try:
             await asyncio.to_thread(
-                recipe_cache.set, payload, model=settings.gemini_model, recipes=recipes
+                recipe_cache.set, payload, model=settings.gemini_model, result=result
             )
         except RedisUnavailableError as exc:
             logger.warning(
@@ -145,7 +166,7 @@ async def generate_recipes(
                 exc.cause_name,
             )
 
-    return GeneratedRecipes(recipes=recipes)
+    return result
 
 
 @router.get(
