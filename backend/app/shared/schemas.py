@@ -127,11 +127,15 @@ class Recipe(RecipeContent):
     created_at: datetime
 
 
-class RecipePage(BaseModel):
-    items: list[Recipe]
+class Page[T](BaseModel):
+    items: list[T]
     page: int
     page_size: int
     total: int
+
+
+class RecipePage(Page[Recipe]):
+    pass
 
 
 class JobStatus(StrEnum):
@@ -185,3 +189,28 @@ class Job(BaseModel):
 
 class ActiveJob(BaseModel):
     job: Job | None
+
+
+class MealPlanEntry(BaseModel):
+    id: UUID
+    day: Annotated[int, Field(strict=True, ge=1, le=7)]
+    meal: MealType
+    title: str
+    description: str
+    recipe_id: UUID | None
+
+
+class MealPlanSummary(BaseModel):
+    id: UUID
+    title: str
+    dietary_preferences: list[Diet]
+    servings: int
+    created_at: datetime
+
+
+class MealPlan(MealPlanSummary):
+    entries: Annotated[list[MealPlanEntry], Field(min_length=21, max_length=21)]
+
+
+class MealPlanPage(Page[MealPlanSummary]):
+    pass

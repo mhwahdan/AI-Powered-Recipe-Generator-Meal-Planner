@@ -13,6 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    case,
     desc,
     text,
 )
@@ -66,6 +67,17 @@ class RecipeIngredientModel(Base):
     recipe: Mapped[RecipeModel] = relationship(back_populates="ingredients")
 
 
+def _meal_plan_entry_order() -> tuple[Any, Any]:
+    return (
+        MealPlanEntryModel.day,
+        case(
+            {"breakfast": 0, "lunch": 1, "dinner": 2},
+            value=MealPlanEntryModel.meal,
+            else_=3,
+        ),
+    )
+
+
 class MealPlanModel(Base):
     __tablename__ = "meal_plans"
     __table_args__ = (
@@ -82,7 +94,7 @@ class MealPlanModel(Base):
 
     entries: Mapped[list["MealPlanEntryModel"]] = relationship(
         back_populates="meal_plan",
-        order_by="(MealPlanEntryModel.day, MealPlanEntryModel.meal)",
+        order_by=_meal_plan_entry_order,
         cascade="all, delete-orphan",
         passive_deletes=True,
     )

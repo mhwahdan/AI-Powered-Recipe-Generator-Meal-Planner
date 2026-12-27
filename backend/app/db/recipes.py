@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import RecipeIngredientModel, RecipeModel
+from app.db.pagination import paginate_query
 from app.shared.schemas import RecipeContent
 
 
@@ -59,25 +60,24 @@ def list_recipes_page(
     session: Session,
     *,
     user_id: UUID,
-    offset: int,
-    limit: int,
+    page: int,
+    page_size: int,
 ) -> tuple[list[RecipeModel], int]:
     """Return one page of recipes newest-first (id ASC tie-break) in a fixed query count."""
-    total_stmt = select(func.count()).select_from(RecipeModel).where(RecipeModel.user_id == user_id)
-    total = int(session.execute(total_stmt).scalar_one())
-    if total == 0 or offset >= total:
-        return [], total
-
+    count_stmt = select(func.count()).select_from(RecipeModel).where(RecipeModel.user_id == user_id)
     rows_stmt = (
         select(RecipeModel)
         .options(selectinload(RecipeModel.ingredients))
         .where(RecipeModel.user_id == user_id)
         .order_by(RecipeModel.created_at.desc(), RecipeModel.id.asc())
-        .limit(limit)
-        .offset(offset)
     )
-    rows = list(session.execute(rows_stmt).scalars().all())
-    return rows, total
+    return paginate_query(
+        session,
+        count_stmt=count_stmt,
+        rows_stmt=rows_stmt,
+        page=page,
+        page_size=page_size,
+    )
 
 
 def delete_recipe_by_id(
