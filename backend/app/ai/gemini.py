@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import re
 import time
 import warnings
 from collections.abc import Awaitable, Callable
@@ -10,6 +11,10 @@ from typing import Any
 import httpx2
 from google import genai
 from google.genai import types
+
+# These Interactions API error classes are only in this private module; google.genai.errors does
+# not have them. When upgrading google-genai, run the tests that exercise the real SDK against
+# the fake server.
 from google.genai._interactions import (
     APIConnectionError,
     APIResponseValidationError,
@@ -41,6 +46,31 @@ MAX_TRANSIENT_RETRIES = 2
 MAX_INVALID_RETRIES = 1
 RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
 MAX_OUTPUT_TOKENS = 8192
+_REQUIRES_CONTINUATION_WARNING = (
+    r"Interaction stopped before completion \(status='requires_continuation'\)"
+)
+
+
+def _ensure_continuation_warning_filter() -> None:
+    if warnings.filters:
+        action, pattern, category, module, lineno = warnings.filters[0]
+        if (
+            action == "ignore"
+            and category is UserWarning
+            and isinstance(pattern, re.Pattern)
+            and pattern.pattern == _REQUIRES_CONTINUATION_WARNING
+            and module is None
+            and lineno == 0
+        ):
+            return
+    warnings.filterwarnings(
+        "ignore",
+        message=_REQUIRES_CONTINUATION_WARNING,
+        category=UserWarning,
+    )
+
+
+_ensure_continuation_warning_filter()
 
 type _Tokens = tuple[int | None, int | None, int | None, int | None]
 
@@ -213,32 +243,24 @@ class GeminiRecipeGenerator:
 
         try:
             async with asyncio.timeout(remaining):
-                with warnings.catch_warnings():
-                    warnings.filterwarnings(
-                        "ignore",
-                        message=(
-                            r"Interaction stopped before completion "
-                            r"\(status='requires_continuation'\)"
-                        ),
-                        category=UserWarning,
-                    )
-                    interaction = await client.aio.interactions.create(
-                        model=self._model,
-                        input=user_input,
-                        system_instruction=system_instruction,
-                        store=False,
-                        response_format={
-                            "type": "text",
-                            "mime_type": "application/json",
-                            "schema": response_schema,
-                        },
-                        generation_config={
-                            "thinking_level": "low",
-                            "max_output_tokens": MAX_OUTPUT_TOKENS,
-                        },
-                        timeout=sdk_timeout,
-                        automatic_continuation=False,
-                    )
+                _ensure_continuation_warning_filter()
+                interaction = await client.aio.interactions.create(
+                    model=self._model,
+                    input=user_input,
+                    system_instruction=system_instruction,
+                    store=False,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": response_schema,
+                    },
+                    generation_config={
+                        "thinking_level": "low",
+                        "max_output_tokens": MAX_OUTPUT_TOKENS,
+                    },
+                    timeout=sdk_timeout,
+                    automatic_continuation=False,
+                )
             tokens = _extract_tokens(interaction)
             status = getattr(interaction, "status", None)
             if status != "completed":
