@@ -196,7 +196,7 @@ paths:
   /api/meal-plans/generate:
     post:
       operationId: generateMealPlan
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Start generating a weekly plan
       description: Returns a job at once. The plan is saved when the job succeeds.
@@ -223,7 +223,7 @@ paths:
   /api/jobs/active:
     get:
       operationId: getActiveJob
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Get the job in progress, if any
       description: Lets the page show progress again after a reload.
@@ -238,7 +238,7 @@ paths:
   /api/jobs/{job_id}:
     get:
       operationId: getJob
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Check a generation job
       parameters:
