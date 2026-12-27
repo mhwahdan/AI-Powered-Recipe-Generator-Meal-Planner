@@ -1,4 +1,4 @@
-import type { Ref, RefObject, SyntheticEvent } from "react";
+import type { ReactNode, Ref, RefObject, SyntheticEvent } from "react";
 
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
@@ -13,7 +13,7 @@ export interface ConfirmDialogProps {
   confirmLabel: string;
   loadingLabel: string;
   isBusy: boolean;
-  error: string | null;
+  error: ReactNode | null;
   errorRef?: Ref<HTMLDivElement>;
   onConfirm: () => void;
   onRequestClose: () => void;

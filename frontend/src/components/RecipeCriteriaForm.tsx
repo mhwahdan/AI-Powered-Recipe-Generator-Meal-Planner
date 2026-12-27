@@ -22,6 +22,7 @@ export interface RecipeCriteriaFormProps {
   loadingLabel: string;
   isSubmitting: boolean;
   statusMessage?: string;
+  initialValues?: RecipeCriteriaValues;
   formError: string | null;
   fieldErrors: Partial<Record<RecipeCriteriaField, string>>;
   fieldRefs: Record<RecipeCriteriaField, (element: HTMLElement | null) => void>;
@@ -35,6 +36,7 @@ export function RecipeCriteriaForm({
   loadingLabel,
   isSubmitting,
   statusMessage,
+  initialValues,
   formError,
   fieldErrors,
   fieldRefs,
@@ -43,9 +45,13 @@ export function RecipeCriteriaForm({
   onSubmit,
 }: RecipeCriteriaFormProps) {
   const [ingredientInput, setIngredientInput] = useState("");
-  const [ingredients, setIngredients] = useState<string[]>([]);
-  const [preferences, setPreferences] = useState<Diet[]>([]);
-  const [servingsInput, setServingsInput] = useState(String(DEFAULT_SERVINGS));
+  const [ingredients, setIngredients] = useState<string[]>(() => initialValues?.ingredients ?? []);
+  const [preferences, setPreferences] = useState<Diet[]>(
+    () => initialValues?.dietary_preferences ?? [],
+  );
+  const [servingsInput, setServingsInput] = useState(() =>
+    String(initialValues?.servings ?? DEFAULT_SERVINGS),
+  );
 
   const ingredientInputRef = useRef<HTMLElement | null>(null);
   const servingsInputRef = useRef<HTMLInputElement>(null);

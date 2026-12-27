@@ -154,6 +154,58 @@ export function getGenerationErrorMessage(error: unknown): string {
   return "Could not generate recipes. Please try again.";
 }
 
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === "not_found" || error.status === 404);
+}
+
+export function isJobInProgressError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "job_in_progress";
+}
+
+export function isRecipeInUseError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "recipe_in_use";
+}
+
+function readErrorCode(error: unknown): string | null {
+  if (error instanceof ApiError) {
+    return error.code;
+  }
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === "string" ? code : null;
+  }
+  return null;
+}
+
+export function getMealPlanErrorMessage(error: unknown): string {
+  const code = readErrorCode(error);
+  switch (code) {
+    case "ai_unavailable":
+      return "The meal plan generator is temporarily unavailable. Check your inputs and try again in a minute.";
+    case "ai_invalid_response":
+      return "We got an unusable answer while making your meal plan. Please try again.";
+    case "ai_timeout":
+      return "Generating the meal plan took too long. Try again with fewer ingredients or try later.";
+    case "network_error":
+      return "Could not reach the server. Check your connection and try again.";
+    case "service_unavailable":
+      return "The meal plan service was interrupted or is temporarily unavailable. Please try again.";
+    case "validation_error":
+      return "Check your ingredients, preferences, and servings, then try again.";
+    default:
+      if (error instanceof ApiError) {
+        return getErrorMessage(error);
+      }
+      if (typeof error === "object" && error !== null && "message" in error) {
+        const message = (error as { message?: unknown }).message;
+        if (typeof message === "string" && message.trim() !== "") {
+          return message;
+        }
+      }
+      return "Could not generate a meal plan. Please try again.";
+  }
+}
+
 export interface ExtractedFormErrors<TField extends string> {
   fieldErrors: Partial<Record<TField, string>>;
   formError: string | null;

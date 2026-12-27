@@ -13,6 +13,11 @@
   color: var(--color-error-text);
 }
 
+.error a {
+  color: inherit;
+  font-weight: 600;
+}
+
 .error:focus {
   outline: 3px solid var(--color-error);
   outline-offset: 2px;
