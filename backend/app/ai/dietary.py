@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from app.ai.dietary_words import (
     FORBIDDEN_WORDS,
+    SAFE_BRACKET_NOTES,
     SAFE_PHRASES,
     SAFE_PREFIX_STOP_WORDS,
     SAFE_PREFIXES,
@@ -11,6 +12,12 @@ from app.ai.dietary_words import (
 from app.shared.schemas import Diet, RecipeContent
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_WORD_SEPARATORS = "|".join(re.escape(word) for word in sorted(SAFE_PREFIX_STOP_WORDS))
+_FOOD_SEPARATOR_RE = re.compile(
+    rf"(\s*(?:[,/&]|\b(?:{_WORD_SEPARATORS})\b)\s*)",
+    re.IGNORECASE,
+)
+_TRAILING_BRACKET_RE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
 
 
 def normalize_tokens(text: str) -> list[str]:
@@ -101,19 +108,49 @@ def _mask_safe_prefixes(tokens: list[str | None], diet: Diet) -> None:
                 tokens[end:span_end] = food_span
 
 
+def _bracket_note_words(note: str, diet: Diet) -> tuple[str, ...] | None:
+    normalized = " ".join(normalize_tokens(note))
+    if normalized not in SAFE_BRACKET_NOTES:
+        return None
+    for prefix, diets, words in SAFE_PREFIXES:
+        if " ".join(normalize_tokens(prefix)) == normalized and diet in diets:
+            return words
+    return None
+
+
+def _mask_segment(segment: str, diet: Diet) -> list[str | None]:
+    stripped = segment.strip()
+    if not stripped:
+        return []
+    match = _TRAILING_BRACKET_RE.fullmatch(stripped)
+    neutralized: tuple[str, ...] | None = None
+    if match is not None and match.group(1).strip():
+        neutralized = _bracket_note_words(match.group(2), diet)
+    food_text = match.group(1) if match is not None and neutralized is not None else stripped
+    masked: list[str | None] = list(normalize_tokens(food_text))
+    _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
+    _mask_safe_prefixes(masked, diet)
+    if neutralized is not None:
+        _mask_phrases(masked, neutralized)
+    return masked
+
+
 def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     """Return True if an ingredient name contains a forbidden word for the given diet."""
     forbidden = FORBIDDEN_WORDS.get(diet)
     if not forbidden:
         return False
 
-    tokens = normalize_tokens(ingredient_name)
-    if not tokens:
+    masked: list[str | None] = []
+    for index, part in enumerate(_FOOD_SEPARATOR_RE.split(ingredient_name)):
+        if index % 2 == 0:
+            masked.extend(_mask_segment(part, diet))
+        else:
+            sep_tokens = normalize_tokens(part)
+            masked.extend(sep_tokens if sep_tokens else [None])
+    if not any(token is not None for token in masked):
         return False
 
-    masked: list[str | None] = list(tokens)
-    _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
-    _mask_safe_prefixes(masked, diet)
     for entry in forbidden:
         phrase = normalize_tokens(entry)
         if phrase and _find_phrase_index(masked, phrase) != -1:

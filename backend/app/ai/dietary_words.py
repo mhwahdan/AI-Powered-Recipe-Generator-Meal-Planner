@@ -189,6 +189,7 @@ _GLUTEN_WORDS: tuple[str, ...] = (
     "soy sauce",
     "teriyaki",
     "seitan",
+    "mock duck",
     "tortilla",
     "beer",
     "lager",
@@ -250,6 +251,11 @@ _PLANT_STEAKS_SAFE: tuple[str, ...] = (
     "cabbage steak",
 )
 
+_PLANT_BACON_SAFE: tuple[str, ...] = (
+    "coconut bacon",
+    "tempeh bacon",
+)
+
 _PLANT_DAIRY_SAFE: tuple[str, ...] = (
     "coconut milk",
     "coconut cream",
@@ -302,16 +308,29 @@ _PLANT_DAIRY_SAFE: tuple[str, ...] = (
 SAFE_PHRASES: dict[Diet, tuple[str, ...]] = {
     Diet.VEGETARIAN: (
         "oyster mushroom",
+        "mock duck",
+        "ham free",
+        "fish free",
         *_PLANT_STEAKS_SAFE,
+        *_PLANT_BACON_SAFE,
     ),
     Diet.VEGAN: (
         "oyster mushroom",
         "flax egg",
         "chia egg",
+        "mock duck",
+        "ham free",
+        "fish free",
         *_PLANT_STEAKS_SAFE,
+        *_PLANT_BACON_SAFE,
         *_PLANT_DAIRY_SAFE,
     ),
-    Diet.PESCATARIAN: _PLANT_STEAKS_SAFE,
+    Diet.PESCATARIAN: (
+        "mock duck",
+        "ham free",
+        *_PLANT_STEAKS_SAFE,
+        *_PLANT_BACON_SAFE,
+    ),
     Diet.DAIRY_FREE: _PLANT_DAIRY_SAFE,
     Diet.GLUTEN_FREE: (
         "rice flour",
@@ -362,12 +381,21 @@ SAFE_PHRASES: dict[Diet, tuple[str, ...]] = {
         "ginger beer",
         "root beer",
         "ginger ale",
+        "ham free",
+        *_PLANT_BACON_SAFE,
     ),
-    Diet.KOSHER: ("oyster mushroom",),
+    Diet.KOSHER: (
+        "oyster mushroom",
+        "ham free",
+        *_PLANT_BACON_SAFE,
+    ),
 }
 
 # Stop scanning a prefix's food phrase when a joining word introduces another ingredient.
-SAFE_PREFIX_STOP_WORDS: frozenset[str] = frozenset({"with", "and", "plus"})
+SAFE_PREFIX_STOP_WORDS: frozenset[str] = frozenset({"with", "and", "plus", "or"})
+
+# Trailing bracket notes that reuse the matching entry in SAFE_PREFIXES.
+SAFE_BRACKET_NOTES: frozenset[str] = frozenset({"vegan", "plant based", "dairy free"})
 
 _ANIMAL_WORDS: tuple[str, ...] = (
     *_MEAT_WORDS,

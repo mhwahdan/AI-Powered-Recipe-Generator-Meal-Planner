@@ -283,3 +283,91 @@ def test_dietary_check_only_inspects_ingredient_names() -> None:
         recipe,
         [Diet.VEGAN, Diet.GLUTEN_FREE, Diet.DAIRY_FREE, Diet.NUT_FREE, Diet.HALAL, Diet.KOSHER],
     )
+
+
+@pytest.mark.parametrize(
+    ("diet", "ingredient"),
+    [
+        # Trailing bracket notes reusing SAFE_PREFIXES
+        (Diet.VEGAN, "butter (vegan)"),
+        (Diet.DAIRY_FREE, "butter (vegan)"),
+        (Diet.GLUTEN_FREE, "butter (vegan)"),
+        (Diet.VEGAN, "cheese (vegan)"),
+        (Diet.DAIRY_FREE, "cheese (vegan)"),
+        (Diet.GLUTEN_FREE, "cheese (vegan)"),
+        (Diet.VEGAN, "milk (plant-based)"),
+        (Diet.DAIRY_FREE, "milk (plant-based)"),
+        (Diet.VEGAN, "yogurt (dairy-free)"),
+        (Diet.DAIRY_FREE, "yogurt (dairy-free)"),
+        # Plant bacon across relevant diets
+        (Diet.VEGAN, "coconut bacon"),
+        (Diet.VEGETARIAN, "coconut bacon"),
+        (Diet.PESCATARIAN, "coconut bacon"),
+        (Diet.HALAL, "coconut bacon"),
+        (Diet.KOSHER, "coconut bacon"),
+        (Diet.VEGAN, "tempeh bacon"),
+        (Diet.VEGETARIAN, "tempeh bacon"),
+        (Diet.PESCATARIAN, "tempeh bacon"),
+        (Diet.HALAL, "tempeh bacon"),
+        (Diet.KOSHER, "tempeh bacon"),
+        # Mock duck (allowed for meat-free diets; refused for gluten_free below)
+        (Diet.VEGAN, "mock duck"),
+        (Diet.VEGETARIAN, "mock duck"),
+        (Diet.PESCATARIAN, "mock duck"),
+        # Ham-free and fish-free phrases
+        (Diet.VEGAN, "ham-free"),
+        (Diet.VEGETARIAN, "ham-free"),
+        (Diet.PESCATARIAN, "ham-free"),
+        (Diet.HALAL, "ham-free"),
+        (Diet.KOSHER, "ham-free"),
+        (Diet.VEGAN, "fish-free"),
+        (Diet.VEGETARIAN, "fish-free"),
+        (Diet.VEGAN, "fish-free sauce"),
+        (Diet.VEGETARIAN, "fish-free sauce"),
+    ],
+)
+def test_dietary_check_accepts_new_safe_names_and_bracket_notes(
+    diet: Diet,
+    ingredient: str,
+) -> None:
+    """REC-04: safe plant substitutes, -free phrases, and scoped bracket notes pass."""
+    assert ingredient_violates_diet(ingredient, diet) is False
+
+
+@pytest.mark.parametrize(
+    ("diet", "ingredient"),
+    [
+        (Diet.VEGAN, "chicken (dairy-free)"),
+        (Diet.VEGAN, "chicken with vegan mayo"),
+        (Diet.VEGAN, "milk"),
+        (Diet.VEGAN, "butter (vegan) and cheddar cheese"),
+        (Diet.VEGAN, "cheddar cheese, butter (vegan)"),
+        (Diet.VEGAN, "butter (vegan), cheese"),
+        (Diet.VEGAN, "chicken, rice (vegan)"),
+        (Diet.GLUTEN_FREE, "bread (vegan)"),
+        (Diet.HALAL, "ham"),
+        (Diet.HALAL, "ham-free bacon"),
+        (Diet.VEGAN, "ham-free bacon"),
+        (Diet.VEGETARIAN, "ham-free bacon"),
+        (Diet.PESCATARIAN, "ham-free bacon"),
+        (Diet.KOSHER, "ham-free bacon"),
+        (Diet.VEGAN, "bacon"),
+        (Diet.VEGAN, "coconut, bacon"),
+        (Diet.VEGAN, "duck"),
+        (Diet.VEGAN, "fish sauce"),
+        (Diet.GLUTEN_FREE, "mock duck"),
+        # Additional food separators keep bracket notes scoped to one food
+        (Diet.VEGAN, "butter (vegan) / cheese"),
+        (Diet.VEGAN, "butter (vegan) & cheese"),
+        (Diet.VEGAN, "butter (vegan) plus cheese"),
+        (Diet.VEGAN, "butter (vegan) or cheese"),
+        (Diet.VEGAN, "butter (vegan) with cheese"),
+        (Diet.VEGAN, "cheese / butter (vegan)"),
+    ],
+)
+def test_dietary_check_still_refuses_unprotected_foods_and_neighbors(
+    diet: Diet,
+    ingredient: str,
+) -> None:
+    """REC-04: bracket notes and safe phrases do not protect neighboring or unrelated foods."""
+    assert ingredient_violates_diet(ingredient, diet) is True
