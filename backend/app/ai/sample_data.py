@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.shared.schemas import Diet
+from app.shared.schemas import Diet, MealType
 
 
 @dataclass(frozen=True)
@@ -286,5 +286,196 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=10,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class SamplePlanMeal:
+    meal: MealType
+    title: str
+    description: str
+    main_ingredients: tuple[str, ...]
+    dietary_tags: frozenset[Diet]
+
+
+SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
+    # Breakfasts (3 all-diet + 2 richer options)
+    SamplePlanMeal(
+        meal=MealType.BREAKFAST,
+        title="Herb Tomato & Avocado Greens Bowl",
+        description="Fresh sliced tomato and creamy avocado tossed with baby spinach and lemon.",
+        main_ingredients=("tomato", "avocado", "baby spinach", "lemon juice"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.BREAKFAST,
+        title="Warm Cinnamon Berry Seed Bowl",
+        description="Warm chia and flax bowl topped with mixed berries and a pinch of cinnamon.",
+        main_ingredients=("chia seeds", "flax seeds", "berries", "cinnamon"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.BREAKFAST,
+        title="Sauteed Mushroom & Zucchini Scramble",
+        description="Savory pan-seared mushrooms and zucchini seasoned with thyme and olive oil.",
+        main_ingredients=("mushrooms", "zucchini", "thyme", "olive oil"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.BREAKFAST,
+        title="Spinach & Cheddar Breakfast Omelette",
+        description="Fluffy folded omelette filled with wilted spinach, cheddar, and fresh chives.",
+        main_ingredients=("eggs", "cheddar cheese", "baby spinach", "butter"),
+        dietary_tags=frozenset(
+            {
+                Diet.VEGETARIAN,
+                Diet.PESCATARIAN,
+                Diet.GLUTEN_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+                Diet.LOW_CARB,
+            }
+        ),
+    ),
+    SamplePlanMeal(
+        meal=MealType.BREAKFAST,
+        title="Tomato & Herb Toasted Sourdough",
+        description=(
+            "Crisp sourdough slices topped with garlic-rubbed tomato, basil, and olive oil."
+        ),
+        main_ingredients=("sourdough bread", "tomato", "basil", "olive oil"),
+        dietary_tags=frozenset(
+            {
+                Diet.VEGETARIAN,
+                Diet.VEGAN,
+                Diet.PESCATARIAN,
+                Diet.DAIRY_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+            }
+        ),
+    ),
+    # Lunches (3 all-diet + 2 richer options)
+    SamplePlanMeal(
+        meal=MealType.LUNCH,
+        title="Mediterranean Zucchini & Spinach Skillet",
+        description="Quick skillet of zucchini, cherry tomatoes, and spinach finished with lemon.",
+        main_ingredients=("zucchini", "cherry tomatoes", "baby spinach", "olive oil"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.LUNCH,
+        title="Lemon Cucumber & Olive Salad",
+        description="Crisp cucumber, cherry tomatoes, and herbs in a bright lemon dressing.",
+        main_ingredients=("cucumber", "cherry tomatoes", "olives", "lemon juice"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.LUNCH,
+        title="Roasted Pepper & Eggplant Medley",
+        description="Tender roasted bell pepper and eggplant drizzled with garlic herb oil.",
+        main_ingredients=("bell pepper", "eggplant", "garlic", "olive oil"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.LUNCH,
+        title="Hearty Red Lentil & Tomato Soup",
+        description="Comforting spiced red lentil soup simmered with carrots, onion, and tomato.",
+        main_ingredients=("red lentils", "diced tomatoes", "carrots", "onion"),
+        dietary_tags=frozenset(
+            {
+                Diet.VEGETARIAN,
+                Diet.VEGAN,
+                Diet.PESCATARIAN,
+                Diet.GLUTEN_FREE,
+                Diet.DAIRY_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+            }
+        ),
+    ),
+    SamplePlanMeal(
+        meal=MealType.LUNCH,
+        title="Warm Caprese Open-Faced Toast",
+        description="Toasted sourdough layered with fresh mozzarella, cherry tomatoes, and basil.",
+        main_ingredients=("sourdough bread", "mozzarella cheese", "cherry tomatoes", "basil"),
+        dietary_tags=frozenset({Diet.VEGETARIAN, Diet.PESCATARIAN, Diet.NUT_FREE, Diet.HALAL}),
+    ),
+    # Dinners (3 all-diet + 3 richer options)
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Garlic Herb Roasted Cauliflower & Mushrooms",
+        description="Oven-browned cauliflower florets and cremini mushrooms with thyme and lemon.",
+        main_ingredients=("cauliflower", "cremini mushrooms", "garlic", "thyme"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Charred Broccoli & Lemon Zucchini Bake",
+        description="Sheet-pan roasted broccoli and zucchini with smoked paprika and garlic oil.",
+        main_ingredients=("broccoli", "zucchini", "garlic", "paprika"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Spinach, Tomato & Asparagus Pan Roast",
+        description="Lightly charred asparagus, tomatoes, and wilted spinach with black pepper.",
+        main_ingredients=("asparagus", "cherry tomatoes", "baby spinach", "olive oil"),
+        dietary_tags=_ALL_DIETS,
+    ),
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Spiced Chickpea & Coconut Rice Bowl",
+        description="Curry-spiced chickpeas simmered in coconut milk served over basmati rice.",
+        main_ingredients=("chickpeas", "coconut milk", "basmati rice", "baby spinach"),
+        dietary_tags=frozenset(
+            {
+                Diet.VEGETARIAN,
+                Diet.VEGAN,
+                Diet.PESCATARIAN,
+                Diet.GLUTEN_FREE,
+                Diet.DAIRY_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+            }
+        ),
+    ),
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Lemon Garlic Salmon & Asparagus",
+        description="Baked salmon fillets alongside tender asparagus finished with fresh dill.",
+        main_ingredients=("salmon fillet", "asparagus", "lemon", "garlic"),
+        dietary_tags=frozenset(
+            {
+                Diet.PESCATARIAN,
+                Diet.GLUTEN_FREE,
+                Diet.DAIRY_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+                Diet.LOW_CARB,
+            }
+        ),
+    ),
+    SamplePlanMeal(
+        meal=MealType.DINNER,
+        title="Herb-Roasted Chicken & Broccoli",
+        description="Juicy roasted chicken breasts paired with paprika-seasoned broccoli florets.",
+        main_ingredients=("chicken breast", "broccoli", "olive oil", "paprika"),
+        dietary_tags=frozenset(
+            {
+                Diet.GLUTEN_FREE,
+                Diet.DAIRY_FREE,
+                Diet.NUT_FREE,
+                Diet.HALAL,
+                Diet.KOSHER,
+                Diet.LOW_CARB,
+            }
+        ),
     ),
 )

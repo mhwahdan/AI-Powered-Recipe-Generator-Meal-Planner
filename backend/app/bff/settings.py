@@ -2,7 +2,9 @@ import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
+
+from app.shared.urls import redact_url as redact_url
 
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
 DEFAULT_API_URL = "http://api:8000"
@@ -18,26 +20,6 @@ _TRUE_VALUES = frozenset({"true", "1", "yes"})
 _FALSE_VALUES = frozenset({"false", "0", "no"})
 _HTTP_SCHEMES = frozenset({"http", "https"})
 _REDIS_SCHEMES = frozenset({"redis", "rediss"})
-
-
-def redact_url(raw_url: str) -> str:
-    """Return a URL string with any embedded password replaced by '***'."""
-    try:
-        parts = urlsplit(raw_url)
-    except ValueError:
-        return "<invalid-url>"
-    if parts.password is None:
-        return raw_url
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    userinfo = f"{parts.username}:***" if parts.username is not None else ":***"
-    try:
-        port = parts.port
-    except ValueError:
-        port = None
-    netloc = f"{userinfo}@{host}:{port}" if port is not None else f"{userinfo}@{host}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
 def _validate_url(name: str, value: str, allowed_schemes: frozenset[str]) -> None:

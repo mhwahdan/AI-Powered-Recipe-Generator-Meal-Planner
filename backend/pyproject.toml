@@ -10,6 +10,7 @@ dependencies = [
     "psycopg[binary]>=3.3.11",
     "pyjwt[crypto]>=2.10.0",
     "redis>=8.2.1",
+    "rq>=3.1.0",
     "sqlalchemy>=2.1.10",
     "uvicorn>=0.58.0",
 ]
@@ -115,7 +116,39 @@ source_modules = ["app.api.routes"]
 forbidden_modules = [
     "app.db.models",
     "app.db.recipes",
+    "app.db.jobs",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Worker uses domain, db, ai and shared, never api or bff"
+type = "forbidden"
+source_modules = ["app.worker"]
+forbidden_modules = [
+    "app.api",
+    "app.bff",
+    "app.setup",
+    "fastapi",
+]
+
+[[tool.importlinter.contracts]]
+name = "API never imports app.worker"
+type = "forbidden"
+source_modules = ["app.api"]
+forbidden_modules = ["app.worker"]
+
+[[tool.importlinter.contracts]]
+name = "Portable modules and BFF never import rq"
+type = "forbidden"
+source_modules = [
+    "app.bff",
+    "app.domain",
+    "app.db",
+    "app.ai",
+    "app.shared",
+    "app.worker.jobs",
+    "app.worker.settings",
+]
+forbidden_modules = ["rq"]
 
 [dependency-groups]
 dev = [

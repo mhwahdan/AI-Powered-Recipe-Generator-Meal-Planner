@@ -1,18 +1,42 @@
+import asyncio
+from collections.abc import Awaitable, Callable
+
 from app.ai.dietary import (
+    ingredients_pass_dietary_check,
     normalize_tokens,
     recipe_passes_dietary_check,
     tokens_contain_phrase,
 )
-from app.ai.interface import AiInvalidResponseError
-from app.ai.sample_data import SAMPLE_RECIPES, SampleRecipe
-from app.shared.schemas import GenerateRecipesRequest, Ingredient, RecipeContent
+from app.ai.interface import AiInvalidResponseError, GeneratedMeal, GeneratedMealPlan
+from app.ai.sample_data import SAMPLE_PLAN_MEALS, SAMPLE_RECIPES, SamplePlanMeal, SampleRecipe
+from app.shared.schemas import (
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    Ingredient,
+    MealType,
+    RecipeContent,
+)
+
+DEFAULT_SAMPLE_PLAN_DELAY_SECONDS = 3.0
+
+
+def _collect_requested_phrases(ingredients: list[str]) -> list[list[str]]:
+    requested_phrases: list[list[str]] = []
+    seen_phrases: set[tuple[str, ...]] = set()
+    for raw in ingredients:
+        tokens = normalize_tokens(raw)
+        key = tuple(tokens)
+        if tokens and key not in seen_phrases:
+            seen_phrases.add(key)
+            requested_phrases.append(tokens)
+    return requested_phrases
 
 
 def _count_matching_ingredients(
     requested_phrases: list[list[str]],
-    sample: SampleRecipe,
+    ingredient_names: tuple[str, ...],
 ) -> int:
-    ingredient_tokens = [normalize_tokens(name) for name, _quantity in sample.ingredients]
+    ingredient_tokens = [normalize_tokens(name) for name in ingredient_names]
     matches = 0
     for phrase in requested_phrases:
         if any(tokens_contain_phrase(tokens, phrase) for tokens in ingredient_tokens):
@@ -21,24 +45,27 @@ def _count_matching_ingredients(
 
 
 class SampleRecipeGenerator:
-    """Returns deterministic fixed recipes for 2 servings when no Gemini key is configured."""
+    """Returns deterministic fixed recipes and weekly plans when no Gemini key is configured."""
+
+    def __init__(
+        self,
+        *,
+        plan_delay_seconds: float = DEFAULT_SAMPLE_PLAN_DELAY_SECONDS,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
+    ) -> None:
+        self._plan_delay_seconds = max(0.0, plan_delay_seconds)
+        self._sleep = asyncio.sleep if sleep is None else sleep
 
     async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
         required_diets = set(request.dietary_preferences)
-        requested_phrases: list[list[str]] = []
-        seen_phrases: set[tuple[str, ...]] = set()
-        for raw in request.ingredients:
-            tokens = normalize_tokens(raw)
-            key = tuple(tokens)
-            if tokens and key not in seen_phrases:
-                seen_phrases.add(key)
-                requested_phrases.append(tokens)
+        requested_phrases = _collect_requested_phrases(request.ingredients)
 
         scored: list[tuple[int, int, SampleRecipe]] = []
         for index, sample in enumerate(SAMPLE_RECIPES):
             if not required_diets.issubset(sample.dietary_tags):
                 continue
-            score = _count_matching_ingredients(requested_phrases, sample)
+            names = tuple(name for name, _quantity in sample.ingredients)
+            score = _count_matching_ingredients(requested_phrases, names)
             scored.append((-score, index, sample))
 
         scored.sort(key=lambda entry: (entry[0], entry[1]))
@@ -67,3 +94,54 @@ class SampleRecipeGenerator:
         if not results:
             raise AiInvalidResponseError("No sample recipes matched the requested preferences.")
         return results
+
+    async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
+        if self._plan_delay_seconds > 0:
+            await self._sleep(self._plan_delay_seconds)
+
+        required_diets = set(request.dietary_preferences)
+        requested_phrases = _collect_requested_phrases(request.ingredients)
+        by_meal: dict[MealType, list[SamplePlanMeal]] = {}
+
+        for meal_type in MealType:
+            scored: list[tuple[int, int, SamplePlanMeal]] = []
+            for index, sample in enumerate(SAMPLE_PLAN_MEALS):
+                if sample.meal != meal_type:
+                    continue
+                if not required_diets.issubset(sample.dietary_tags):
+                    continue
+                if not ingredients_pass_dietary_check(
+                    sample.main_ingredients, request.dietary_preferences
+                ):
+                    continue
+                score = _count_matching_ingredients(requested_phrases, sample.main_ingredients)
+                scored.append((-score, index, sample))
+            scored.sort(key=lambda entry: (entry[0], entry[1]))
+            if not scored:
+                raise AiInvalidResponseError("No sample meals matched the requested preferences.")
+            by_meal[meal_type] = [entry[2] for entry in scored]
+
+        meals: list[GeneratedMeal] = []
+        for day in range(1, 8):
+            for meal_type in MealType:
+                options = by_meal[meal_type]
+                chosen = options[(day - 1) % len(options)]
+                meals.append(
+                    GeneratedMeal(
+                        day=day,
+                        meal=meal_type,
+                        title=chosen.title,
+                        description=chosen.description,
+                        main_ingredients=list(chosen.main_ingredients),
+                    )
+                )
+
+        if request.dietary_preferences:
+            labels = ", ".join(
+                diet.value.replace("_", " ").title() for diet in request.dietary_preferences[:2]
+            )
+            title = f"Sample {labels} Weekly Plan"
+        else:
+            title = "Sample Weekly Meal Plan"
+
+        return GeneratedMealPlan(title=title, meals=meals)

@@ -20,7 +20,7 @@ from sqlalchemy import Engine
 from sqlalchemy.engine import URL
 
 from app.ai.gemini import TOTAL_TIMEOUT_SECONDS
-from app.ai.interface import RecipeGenerator
+from app.ai.interface import GeneratedMealPlan, RecipeGenerator
 from app.api.main import create_app as create_api_app
 from app.api.settings import ApiSettings
 from app.bff.clients import AuthClient
@@ -29,7 +29,12 @@ from app.bff.sessions import SessionData, session_key
 from app.bff.settings import DEFAULT_API_TIMEOUT_SECONDS, BffSettings
 from app.db.settings import DatabaseSettings
 from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
-from app.shared.schemas import GenerateRecipesRequest, Ingredient, RecipeContent
+from app.shared.schemas import (
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    Ingredient,
+    RecipeContent,
+)
 from tests.helpers import get_closed_local_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -881,6 +886,10 @@ class _BlockingGenerator:
                 total_minutes=15,
             )
         ]
+
+    async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
+        _ = request
+        raise NotImplementedError
 
 
 def test_waiting_generation_does_not_block_health_or_bootstrap(

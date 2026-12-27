@@ -1,10 +1,18 @@
-from typing import Protocol
+from typing import Annotated, Protocol
 
-from app.shared.schemas import GenerateRecipesRequest, RecipeContent
+from pydantic import BaseModel, BeforeValidator, Field
+
+from app.shared.schemas import (
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    MealType,
+    RecipeContent,
+    _clean_text,
+)
 
 
 class AiError(Exception):
-    """Base error raised when recipe generation fails."""
+    """Base error raised when recipe or meal plan generation fails."""
 
 
 class AiUnavailableError(AiError):
@@ -16,8 +24,26 @@ class AiInvalidResponseError(AiError):
 
 
 class AiTimeoutError(AiError):
-    """Raised when recipe generation exceeds the total time budget."""
+    """Raised when generation exceeds the total time budget."""
+
+
+class GeneratedMeal(BaseModel):
+    day: Annotated[int, Field(strict=True, ge=1, le=7)]
+    meal: MealType
+    title: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=200)]
+    description: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=500)]
+    main_ingredients: Annotated[
+        list[Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=100)]],
+        Field(min_length=1, max_length=20),
+    ]
+
+
+class GeneratedMealPlan(BaseModel):
+    title: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=200)]
+    meals: list[GeneratedMeal]
 
 
 class RecipeGenerator(Protocol):
     async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]: ...
+
+    async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan: ...

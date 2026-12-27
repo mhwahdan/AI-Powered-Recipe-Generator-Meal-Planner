@@ -6,15 +6,16 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.shared.schemas import SERVICE_UNAVAILABLE_MESSAGE as SERVICE_UNAVAILABLE_MESSAGE
+from app.shared.schemas import Error as Error
+from app.shared.schemas import FieldError as FieldError
 
 logger = logging.getLogger(__name__)
 
 _LOC_PREFIXES = frozenset({"body", "query", "path", "header", "cookie"})
 _VALUE_ERROR_PREFIX = "Value error, "
-
-SERVICE_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again."
 
 _HTTP_STATUS_ERRORS: dict[int, tuple[str, str]] = {
     401: ("not_authenticated", "Authentication required."),
@@ -23,17 +24,6 @@ _HTTP_STATUS_ERRORS: dict[int, tuple[str, str]] = {
     422: ("validation_error", "Some fields need your attention."),
     503: ("service_unavailable", SERVICE_UNAVAILABLE_MESSAGE),
 }
-
-
-class FieldError(BaseModel):
-    field: str
-    message: str
-
-
-class Error(BaseModel):
-    code: str
-    message: str
-    fields: list[FieldError]
 
 
 class AppError(Exception):

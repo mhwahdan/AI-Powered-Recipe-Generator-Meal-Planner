@@ -188,7 +188,7 @@ def test_gemini_call_through_api_app_logs_once_without_http_library_noise(
         assert noisy not in captured.err
 
 
-@pytest.mark.parametrize("module_name", ["app.api.main", "app.bff.main"])
+@pytest.mark.parametrize("module_name", ["app.api.main", "app.bff.main", "app.worker.jobs"])
 def test_uvicorn_app_modules_configure_app_logging_on_import(module_name: str) -> None:
     """REC-09: importing app.api.main or app.bff.main enables INFO on app loggers only."""
     script = (

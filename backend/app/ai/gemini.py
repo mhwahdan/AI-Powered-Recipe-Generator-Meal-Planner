@@ -27,24 +27,31 @@ from app.ai.interface import (
     AiInvalidResponseError,
     AiTimeoutError,
     AiUnavailableError,
+    GeneratedMealPlan,
 )
 from app.ai.prompt import (
+    MEAL_PLAN_SYSTEM_INSTRUCTION,
     RECIPE_SYSTEM_INSTRUCTION,
+    build_meal_plan_response_schema,
+    build_meal_plan_user_input,
     build_recipe_response_schema,
     build_recipe_user_input,
     validate_and_filter_recipes,
+    validate_meal_plan,
 )
-from app.shared.schemas import GenerateRecipesRequest, RecipeContent
+from app.shared.schemas import GenerateMealPlanRequest, GenerateRecipesRequest, RecipeContent
 
 logger = logging.getLogger(__name__)
 
 TOTAL_TIMEOUT_SECONDS = 60.0
+PLAN_TOTAL_TIMEOUT_SECONDS = 120.0
 MIN_ATTEMPT_SECONDS = 2.0
 CONNECT_TIMEOUT_SECONDS = 5.0
 MAX_TRANSIENT_RETRIES = 2
 MAX_INVALID_RETRIES = 1
 RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
 MAX_OUTPUT_TOKENS = 8192
+PLAN_MAX_OUTPUT_TOKENS = 16384
 
 # Silence the SDK warning when automatic_continuation=False hits requires_continuation.
 warnings.filterwarnings(
@@ -179,6 +186,7 @@ class GeminiRecipeGenerator:
         http_options: types.HttpOptions | None = None,
         client_factory: Callable[[], Any] | None = None,
         total_timeout_seconds: float = TOTAL_TIMEOUT_SECONDS,
+        plan_total_timeout_seconds: float = PLAN_TOTAL_TIMEOUT_SECONDS,
         clock: Callable[[], float] | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
@@ -187,6 +195,7 @@ class GeminiRecipeGenerator:
         self._http_options = http_options
         self._client_factory = client_factory
         self._total_timeout_seconds = total_timeout_seconds
+        self._plan_total_timeout_seconds = plan_total_timeout_seconds
         self._clock = time.monotonic if clock is None else clock
         self._sleep = asyncio.sleep if sleep is None else sleep
 
@@ -213,6 +222,7 @@ class GeminiRecipeGenerator:
         user_input: str,
         response_schema: dict[str, Any],
         parse_answer: Callable[[str], T],
+        max_output_tokens: int,
         remaining: float,
         deadline: float,
     ) -> _AttemptResult[T]:
@@ -236,7 +246,7 @@ class GeminiRecipeGenerator:
                     },
                     generation_config={
                         "thinking_level": "low",
-                        "max_output_tokens": MAX_OUTPUT_TOKENS,
+                        "max_output_tokens": max_output_tokens,
                     },
                     timeout=sdk_timeout,
                     automatic_continuation=False,
@@ -288,8 +298,10 @@ class GeminiRecipeGenerator:
         user_input: str,
         response_schema: dict[str, Any],
         parse_answer: Callable[[str], T],
+        timeout_seconds: float,
+        max_output_tokens: int,
     ) -> T:
-        deadline = self._clock() + self._total_timeout_seconds
+        deadline = self._clock() + timeout_seconds
         transient_retries_used = 0
         invalid_retries_used = 0
         attempt = 0
@@ -312,6 +324,7 @@ class GeminiRecipeGenerator:
                     user_input=user_input,
                     response_schema=response_schema,
                     parse_answer=parse_answer,
+                    max_output_tokens=max_output_tokens,
                     remaining=remaining,
                     deadline=deadline,
                 )
@@ -357,4 +370,16 @@ class GeminiRecipeGenerator:
             user_input=build_recipe_user_input(request),
             response_schema=build_recipe_response_schema(request.count),
             parse_answer=lambda text: validate_and_filter_recipes(text, request),
+            timeout_seconds=self._total_timeout_seconds,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+        )
+
+    async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
+        return await self._generate_structured(
+            system_instruction=MEAL_PLAN_SYSTEM_INSTRUCTION,
+            user_input=build_meal_plan_user_input(request),
+            response_schema=build_meal_plan_response_schema(),
+            parse_answer=lambda text: validate_meal_plan(text, request),
+            timeout_seconds=self._plan_total_timeout_seconds,
+            max_output_tokens=PLAN_MAX_OUTPUT_TOKENS,
         )

@@ -65,13 +65,13 @@ jobs:
         run: uv sync --locked
 
       - name: Check lint
-        run: uv run ruff check . ../scripts/check_scale.py
+        run: uv run ruff check . ../scripts/check_scale.py ../scripts/check_meal_plan_worker.py
 
       - name: Check formatting
-        run: uv run ruff format --check . ../scripts/check_scale.py
+        run: uv run ruff format --check . ../scripts/check_scale.py ../scripts/check_meal_plan_worker.py
 
       - name: Check types
-        run: uv run mypy . ../scripts/check_scale.py
+        run: uv run mypy . ../scripts/check_scale.py ../scripts/check_meal_plan_worker.py
 
       - name: Check import rules
         run: uv run lint-imports
@@ -244,6 +244,15 @@ jobs:
             --exclude-checks positive_data_acceptance \
             --seed 1 \
             --continue-on-failure
+
+      - name: Verify real worker completes a meal plan job (AC-PLAN-11)
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(docker compose exec -T bff python -m app.bff.demo_token | tr -d '\r\n')"
+          test -n "${token}"
+          echo "::add-mask::${token}"
+          DEMO_ACCESS_TOKEN="${token}" python3 scripts/check_meal_plan_worker.py --base-url http://127.0.0.1:8080
 
       - name: Print container status and logs on failure
         if: failure()

@@ -1,7 +1,9 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -9,8 +11,10 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     desc,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -60,3 +64,83 @@ class RecipeIngredientModel(Base):
     quantity: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
     recipe: Mapped[RecipeModel] = relationship(back_populates="ingredients")
+
+
+class MealPlanModel(Base):
+    __tablename__ = "meal_plans"
+    __table_args__ = (
+        CheckConstraint("servings >= 1 AND servings <= 12", name="servings_range"),
+        Index("ix_meal_plans_user_id_created_at_id", "user_id", desc("created_at"), "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    dietary_preferences: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    servings: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    entries: Mapped[list["MealPlanEntryModel"]] = relationship(
+        back_populates="meal_plan",
+        order_by="(MealPlanEntryModel.day, MealPlanEntryModel.meal)",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class GenerationJobModel(Base):
+    __tablename__ = "generation_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed')",
+            name="status_valid",
+        ),
+        Index(
+            "uq_generation_jobs_active_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    meal_plan_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{APP_SCHEMA}.meal_plans.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MealPlanEntryModel(Base):
+    __tablename__ = "meal_plan_entries"
+    __table_args__ = (
+        CheckConstraint("day >= 1 AND day <= 7", name="day_range"),
+        CheckConstraint("meal IN ('breakfast', 'lunch', 'dinner')", name="meal_valid"),
+        UniqueConstraint("meal_plan_id", "day", "meal"),
+        Index("ix_meal_plan_entries_recipe_id", "recipe_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    meal_plan_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{APP_SCHEMA}.meal_plans.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    day: Mapped[int] = mapped_column(Integer, nullable=False)
+    meal: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    recipe_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{APP_SCHEMA}.recipes.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    meal_plan: Mapped[MealPlanModel] = relationship(back_populates="entries")

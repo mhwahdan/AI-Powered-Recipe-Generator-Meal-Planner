@@ -16,7 +16,8 @@ from app.api.auth import (
     JwksKeyStore,
     require_access_token,
 )
-from app.api.routes import recipes_router, system_router
+from app.api.queue import JobQueue, RqJobQueue
+from app.api.routes import jobs_router, recipes_router, system_router
 from app.api.settings import ApiSettings, get_api_settings
 from app.db.health import DatabaseHealthProbe
 from app.db.session import DatabaseRuntime
@@ -68,6 +69,7 @@ def create_app(
     clock: Callable[[], float] | None = None,
     recipe_generator_factory: Callable[[ApiSettings], RecipeGenerator] | None = None,
     db_engine: Engine | None = None,
+    job_queue: JobQueue | None = None,
 ) -> FastAPI:
     resolved_settings = get_api_settings() if settings is None else settings
     health_probe = DatabaseHealthProbe(
@@ -75,6 +77,16 @@ def create_app(
         timeout_seconds=resolved_settings.health_check_timeout_seconds,
     )
     db_runtime = DatabaseRuntime(resolved_settings.database, engine=db_engine)
+    owns_job_queue = job_queue is None
+    resolved_job_queue: JobQueue = (
+        RqJobQueue(
+            resolved_settings.redis_url,
+            connect_timeout_seconds=resolved_settings.redis_connect_timeout_seconds,
+            socket_timeout_seconds=resolved_settings.redis_socket_timeout_seconds,
+        )
+        if job_queue is None
+        else job_queue
+    )
     jwks_store = JwksKeyStore(
         resolved_settings.jwks_url,
         timeout_seconds=resolved_settings.jwks_timeout_seconds,
@@ -87,6 +99,8 @@ def create_app(
         try:
             yield
         finally:
+            if owns_job_queue:
+                resolved_job_queue.close()
             jwks_store.close()
             db_runtime.close()
             health_probe.close()
@@ -104,6 +118,7 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.health_probe = health_probe
     app.state.db_runtime = db_runtime
+    app.state.job_queue = resolved_job_queue
     app.state.jwks_store = jwks_store
     app.state.token_verifier = token_verifier
     app.state.recipe_generator_factory = recipe_generator_factory
@@ -117,6 +132,7 @@ def create_app(
         app.add_exception_handler(exc_type, _handle_database_unavailable)
     app.include_router(system_router)
     app.include_router(recipes_router)
+    app.include_router(jobs_router)
     return app
 
 

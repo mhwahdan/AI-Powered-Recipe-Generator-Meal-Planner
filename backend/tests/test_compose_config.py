@@ -35,7 +35,7 @@ def _extract_env_example_keys(path: Path) -> set[str]:
 def test_compose_only_frontend_publishes_port_and_no_container_names() -> None:
     compose = _load_compose(COMPOSE_PATH)
     services = compose["services"]
-    expected_services = {"db", "setup", "auth", "redis", "api", "bff", "frontend"}
+    expected_services = {"db", "setup", "auth", "redis", "api", "worker", "bff", "frontend"}
     assert set(services.keys()) == expected_services
 
     for name, cfg in services.items():
@@ -55,6 +55,7 @@ def test_compose_networks_match_set_16() -> None:
         "auth": {"web", "data"},
         "redis": {"web"},
         "api": {"web", "data"},
+        "worker": {"web", "data"},
         "bff": {"web"},
         "frontend": {"web"},
     }
@@ -76,6 +77,18 @@ def test_compose_start_order_and_redis_persistence_match_set_03() -> None:
     api_deps = services["api"]["depends_on"]
     assert api_deps["db"]["condition"] == "service_healthy"
     assert api_deps["setup"]["condition"] == "service_completed_successfully"
+    # api must start and serve non-queue endpoints even when Redis is down (PLAN-03).
+    assert "redis" not in api_deps
+
+    worker = services["worker"]
+    assert worker["build"] == {"context": "./backend"}
+    assert worker["command"] == ["python", "-m", "app.worker"]
+    assert worker["stop_grace_period"] == "10s"
+    assert "user" not in worker
+    worker_deps = worker["depends_on"]
+    assert worker_deps["db"]["condition"] == "service_healthy"
+    assert worker_deps["setup"]["condition"] == "service_completed_successfully"
+    assert worker_deps["redis"]["condition"] == "service_healthy"
 
     bff_deps = services["bff"]["depends_on"]
     assert bff_deps["auth"]["condition"] == "service_healthy"
@@ -95,12 +108,29 @@ def test_compose_secrets_and_env_isolation() -> None:
     gemini_services = [
         name for name, cfg in services.items() if "GEMINI_API_KEY" in cfg.get("environment", {})
     ]
-    assert gemini_services == ["api"]
+    assert gemini_services == ["api", "worker"]
 
     gemini_model_services = [
         name for name, cfg in services.items() if "GEMINI_MODEL" in cfg.get("environment", {})
     ]
-    assert gemini_model_services == ["api"]
+    assert gemini_model_services == ["api", "worker"]
+
+    assert services["api"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
+    assert services["worker"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
+    assert services["worker"]["environment"]["DB_USER"] == "app"
+
+    forbidden_worker_vars = {
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "AUTH_DB_PASSWORD",
+        "AUTH_KEY_FILE",
+        "GOTRUE_JWT_KEYS",
+        "GOTRUE_JWT_SECRET",
+        "DEMO_PASSWORD",
+    }
+    assert forbidden_worker_vars.isdisjoint(services["worker"]["environment"].keys())
+    worker_volumes = services["worker"].get("volumes", [])
+    assert not any("auth_key" in str(v) for v in worker_volumes)
 
     bff_env = services["bff"]["environment"]
     forbidden_bff_vars = {

@@ -121,10 +121,18 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     return False
 
 
-def recipe_passes_dietary_check(recipe: RecipeContent, diets: Sequence[Diet]) -> bool:
-    """Check only ingredient names against all requested dietary preferences (REC-04)."""
+def ingredients_pass_dietary_check(
+    ingredient_names: Sequence[str],
+    diets: Sequence[Diet],
+) -> bool:
+    """Check ingredient names against all requested dietary preferences (REC-04, PLAN-10)."""
     for diet in diets:
-        for ingredient in recipe.ingredients:
-            if ingredient_violates_diet(ingredient.name, diet):
+        for name in ingredient_names:
+            if ingredient_violates_diet(name, diet):
                 return False
     return True
+
+
+def recipe_passes_dietary_check(recipe: RecipeContent, diets: Sequence[Diet]) -> bool:
+    """Check only ingredient names against all requested dietary preferences (REC-04)."""
+    return ingredients_pass_dietary_check([ing.name for ing in recipe.ingredients], diets)

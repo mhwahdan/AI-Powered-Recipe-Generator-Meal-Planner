@@ -17,11 +17,17 @@ from app.ai.interface import (
     AiInvalidResponseError,
     AiTimeoutError,
     AiUnavailableError,
+    GeneratedMealPlan,
 )
 from app.api.main import create_app
 from app.api.settings import ApiSettings
 from app.db.settings import DatabaseSettings
-from app.shared.schemas import GenerateRecipesRequest, Ingredient, RecipeContent
+from app.shared.schemas import (
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    Ingredient,
+    RecipeContent,
+)
 from tests.helpers import fake_jwks_server, valid_claims
 
 
@@ -186,6 +192,10 @@ def test_generate_recipes_maps_ai_errors_without_leaking_details(
 
     class _FailingGenerator:
         async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+            _ = request
+            raise exc
+
+        async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
             _ = request
             raise exc
 
@@ -408,6 +418,10 @@ def test_generate_recipes_endpoint_returns_null_quantity() -> None:
                     }
                 )
             ]
+
+        async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
+            _ = request
+            raise NotImplementedError
 
     key = _TestKey()
     with fake_jwks_server([key.public_jwk()]) as jwks:
