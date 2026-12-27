@@ -18,13 +18,13 @@ from app.bff.sessions import (
 )
 from app.bff.settings import BffSettings
 from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, FieldError
+from app.shared.schemas import DEMO_EMAIL as DEMO_EMAIL
 from app.shared.schemas import User
 
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "session"
 SESSION_COOKIE_PATH = "/bff"
-DEMO_EMAIL = "demo@example.com"
 EMAIL_MAX_LENGTH = 254
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_BYTES = 72

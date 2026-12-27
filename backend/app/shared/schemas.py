@@ -14,6 +14,7 @@ from pydantic import (
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 SERVICE_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again."
+DEMO_EMAIL = "demo@example.com"
 
 
 class FieldError(BaseModel):
@@ -100,6 +101,7 @@ class GenerateRecipesRequest(BaseModel):
     )
     servings: Annotated[int, Field(strict=True, ge=1, le=12)] = 2
     count: Annotated[int, Field(strict=True, ge=1, le=3)] = 3
+    fresh: Annotated[bool, Field(strict=True)] = False
 
     @model_validator(mode="after")
     def _require_ingredients_or_preferences(self) -> "GenerateRecipesRequest":
