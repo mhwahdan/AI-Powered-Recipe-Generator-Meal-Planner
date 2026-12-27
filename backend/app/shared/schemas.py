@@ -13,6 +13,19 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
+SERVICE_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again."
+
+
+class FieldError(BaseModel):
+    field: str
+    message: str
+
+
+class Error(BaseModel):
+    code: str
+    message: str
+    fields: list[FieldError]
+
 
 class Health(BaseModel):
     status: Literal["ok"]
@@ -119,3 +132,56 @@ class RecipePage(BaseModel):
     page: int
     page_size: int
     total: int
+
+
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class MealType(StrEnum):
+    BREAKFAST = "breakfast"
+    LUNCH = "lunch"
+    DINNER = "dinner"
+
+
+class GenerateMealPlanRequest(BaseModel):
+    ingredients: list[
+        Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=60)]
+    ] = Field(default_factory=list, max_length=30)
+    dietary_preferences: Annotated[list[Diet], AfterValidator(_dedupe_diets)] = Field(
+        default_factory=list
+    )
+    servings: Annotated[int, Field(strict=True, ge=1, le=12)] = 2
+
+    @model_validator(mode="after")
+    def _require_ingredients_or_preferences(self) -> "GenerateMealPlanRequest":
+        if not self.ingredients and not self.dietary_preferences:
+            raise ValidationError.from_exception_data(
+                title=type(self).__name__,
+                line_errors=[
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "value_error",
+                            "Add at least one ingredient or dietary preference.",
+                        ),
+                        loc=("ingredients",),
+                        input=self.ingredients,
+                    )
+                ],
+            )
+        return self
+
+
+class Job(BaseModel):
+    id: UUID
+    status: JobStatus
+    meal_plan_id: UUID | None
+    error: Error | None
+    created_at: datetime
+
+
+class ActiveJob(BaseModel):
+    job: Job | None

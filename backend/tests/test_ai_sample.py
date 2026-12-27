@@ -1,11 +1,19 @@
 import asyncio
+import itertools
 
 import pytest
 
-from app.ai.dietary import recipe_passes_dietary_check
-from app.ai.sample import SampleRecipeGenerator
-from app.ai.sample_data import SAMPLE_RECIPES
-from app.shared.schemas import Diet, GenerateRecipesRequest, Ingredient, RecipeContent
+from app.ai.dietary import ingredients_pass_dietary_check, recipe_passes_dietary_check
+from app.ai.sample import DEFAULT_SAMPLE_PLAN_DELAY_SECONDS, SampleRecipeGenerator
+from app.ai.sample_data import SAMPLE_PLAN_MEALS, SAMPLE_RECIPES
+from app.shared.schemas import (
+    Diet,
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    Ingredient,
+    MealType,
+    RecipeContent,
+)
 
 
 def test_sample_data_has_at_least_eight_valid_recipes_for_two_servings() -> None:
@@ -99,3 +107,65 @@ def test_sample_mode_respects_count_and_deduplicates_tags() -> None:
     assert len(recipes) == 1
     assert recipes[0].dietary_tags == [Diet.VEGAN, Diet.GLUTEN_FREE]
     assert recipe_passes_dietary_check(recipes[0], [Diet.VEGAN, Diet.GLUTEN_FREE])
+
+
+def test_sample_plan_meals_pass_their_own_dietary_tags() -> None:
+    """PLAN-10, PLAN-12: every sample meal passes dietary checks for its declared tags."""
+    by_meal: dict[MealType, int] = {meal: 0 for meal in MealType}
+    for meal in SAMPLE_PLAN_MEALS:
+        by_meal[meal.meal] += 1
+        assert meal.title.strip()
+        assert meal.description.strip()
+        assert meal.main_ingredients
+        assert ingredients_pass_dietary_check(meal.main_ingredients, list(meal.dietary_tags)), (
+            meal.title
+        )
+    assert all(count >= 2 for count in by_meal.values())
+
+
+def test_sample_meal_plan_all_512_diet_combinations() -> None:
+    """AC-PLAN-01, PLAN-10, PLAN-12: every one of 512 diet combinations yields a valid week."""
+    all_diets = list(Diet)
+    assert len(all_diets) == 9
+    expected_slots = {(day, meal) for day in range(1, 8) for meal in MealType}
+    generator = SampleRecipeGenerator(plan_delay_seconds=0.0)
+
+    count = 0
+    for bits in itertools.product((False, True), repeat=len(all_diets)):
+        count += 1
+        diets = [diet for diet, enabled in zip(all_diets, bits, strict=True) if enabled]
+        request = GenerateMealPlanRequest(
+            ingredients=["tomato"] if not diets else [],
+            dietary_preferences=diets,
+            servings=2,
+        )
+        plan = asyncio.run(generator.generate_meal_plan(request))
+        assert plan.title.strip()
+        assert len(plan.meals) == 21
+        assert {(meal.day, meal.meal) for meal in plan.meals} == expected_slots
+        for meal in plan.meals:
+            assert meal.title.strip()
+            assert meal.description.strip()
+            assert ingredients_pass_dietary_check(meal.main_ingredients, diets), (
+                f"diets={diets} meal={meal.title}"
+            )
+    assert count == 512
+
+
+def test_sample_meal_plan_delay_setting() -> None:
+    """PLAN-12: sample plan waits ~3s by default and skips sleeping when delay is 0."""
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    request = GenerateMealPlanRequest(ingredients=["tomato"])
+    default_gen = SampleRecipeGenerator(sleep=fake_sleep)
+    assert pytest.approx(3.0) == DEFAULT_SAMPLE_PLAN_DELAY_SECONDS
+    asyncio.run(default_gen.generate_meal_plan(request))
+    assert slept == [DEFAULT_SAMPLE_PLAN_DELAY_SECONDS]
+
+    slept.clear()
+    fast_gen = SampleRecipeGenerator(plan_delay_seconds=0.0, sleep=fake_sleep)
+    asyncio.run(fast_gen.generate_meal_plan(request))
+    assert slept == []

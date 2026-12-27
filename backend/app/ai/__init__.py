@@ -4,6 +4,8 @@ from app.ai.interface import (
     AiInvalidResponseError,
     AiTimeoutError,
     AiUnavailableError,
+    GeneratedMeal,
+    GeneratedMealPlan,
     RecipeGenerator,
 )
 
@@ -12,6 +14,8 @@ __all__ = [
     "AiInvalidResponseError",
     "AiTimeoutError",
     "AiUnavailableError",
+    "GeneratedMeal",
+    "GeneratedMealPlan",
     "RecipeGenerator",
     "create_recipe_generator",
 ]
