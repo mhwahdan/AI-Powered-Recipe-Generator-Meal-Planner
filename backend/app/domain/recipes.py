@@ -2,6 +2,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import RecipeModel
@@ -13,18 +14,24 @@ from app.db.recipes import (
 )
 from app.shared.schemas import Diet, Ingredient, Recipe, RecipeContent, RecipePage
 
+MEAL_PLAN_ENTRY_RECIPE_FK = "fk_meal_plan_entries_recipe_id_recipes"
+
 
 class RecipeNotFoundError(Exception):
     """Raised when a recipe does not exist or belongs to another user."""
 
 
-def _to_recipe(row: RecipeModel) -> Recipe:
-    created_at = row.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
-    else:
-        created_at = created_at.astimezone(UTC)
+class RecipeInUseError(Exception):
+    """Raised when a recipe cannot be deleted because a meal plan entry references it."""
 
+
+def ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def recipe_row_to_schema(row: RecipeModel) -> Recipe:
     return Recipe(
         id=row.id,
         title=row.title,
@@ -37,7 +44,7 @@ def _to_recipe(row: RecipeModel) -> Recipe:
         servings=row.servings,
         total_minutes=row.total_minutes,
         rating=None,
-        created_at=created_at,
+        created_at=ensure_utc(row.created_at),
     )
 
 
@@ -58,7 +65,7 @@ def save_recipe(
         created_at=clock().astimezone(UTC),
     )
     session.commit()
-    return _to_recipe(row)
+    return recipe_row_to_schema(row)
 
 
 def list_recipes(
@@ -69,10 +76,9 @@ def list_recipes(
     page_size: int,
 ) -> RecipePage:
     """Return one page of the signed-in user's recipes newest first."""
-    offset = (page - 1) * page_size
-    rows, total = list_recipes_page(session, user_id=user_id, offset=offset, limit=page_size)
+    rows, total = list_recipes_page(session, user_id=user_id, page=page, page_size=page_size)
     return RecipePage(
-        items=[_to_recipe(row) for row in rows],
+        items=[recipe_row_to_schema(row) for row in rows],
         page=page,
         page_size=page_size,
         total=total,
@@ -89,7 +95,12 @@ def get_recipe(
     row = get_recipe_by_id(session, user_id=user_id, recipe_id=recipe_id)
     if row is None:
         raise RecipeNotFoundError(str(recipe_id))
-    return _to_recipe(row)
+    return recipe_row_to_schema(row)
+
+
+def _is_recipe_in_use_fk_violation(exc: IntegrityError) -> bool:
+    diag = getattr(exc.orig, "diag", None)
+    return getattr(diag, "constraint_name", None) == MEAL_PLAN_ENTRY_RECIPE_FK
 
 
 def delete_recipe(
@@ -98,8 +109,14 @@ def delete_recipe(
     user_id: UUID,
     recipe_id: UUID,
 ) -> None:
-    """Delete a recipe owned by user_id in one statement, or raise RecipeNotFoundError."""
-    deleted = delete_recipe_by_id(session, user_id=user_id, recipe_id=recipe_id)
-    session.commit()
+    """Delete a recipe owned by user_id, mapping its meal-plan FK to RecipeInUseError."""
+    try:
+        deleted = delete_recipe_by_id(session, user_id=user_id, recipe_id=recipe_id)
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if _is_recipe_in_use_fk_violation(exc):
+            raise RecipeInUseError(str(recipe_id)) from None
+        raise
     if not deleted:
         raise RecipeNotFoundError(str(recipe_id))
