@@ -6,6 +6,8 @@ export type Diet = components["schemas"]["Diet"];
 export type GenerateRecipesRequest = components["schemas"]["GenerateRecipesRequest"];
 export type GeneratedRecipes = components["schemas"]["GeneratedRecipes"];
 export type Ingredient = components["schemas"]["Ingredient"];
+export type Rating = components["schemas"]["Rating"];
+export type RatingInput = components["schemas"]["RatingInput"];
 export type Recipe = components["schemas"]["Recipe"];
 export type RecipeContent = components["schemas"]["RecipeContent"];
 export type RecipePage = components["schemas"]["RecipePage"];
@@ -68,6 +70,23 @@ export async function getRecipe(recipeId: string, signal?: AbortSignal): Promise
 
 export async function deleteRecipe(recipeId: string): Promise<void> {
   await bffClient.DELETE("/bff/recipes/{recipe_id}", {
+    params: { path: { recipe_id: recipeId } },
+  });
+}
+
+export async function rateRecipe(recipeId: string, body: RatingInput): Promise<Rating> {
+  const { data, response } = await bffClient.PUT("/bff/recipes/{recipe_id}/rating", {
+    params: { path: { recipe_id: recipeId } },
+    body,
+  });
+  if (data === undefined) {
+    throw toInvalidResponseError(response.status, true);
+  }
+  return data;
+}
+
+export async function deleteRating(recipeId: string): Promise<void> {
+  await bffClient.DELETE("/bff/recipes/{recipe_id}/rating", {
     params: { path: { recipe_id: recipeId } },
   });
 }

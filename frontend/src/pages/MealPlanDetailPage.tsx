@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
+import { isSameSignedInUser, refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, isNotFoundError } from "../api/errors";
 import {
   deleteMealPlan,
@@ -10,6 +11,7 @@ import {
   mealPlanDetailQueryKey,
   mealPlansListKeyPrefix,
 } from "../api/mealPlans";
+import { statsQueryKey } from "../api/stats";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -140,20 +142,17 @@ export function MealPlanDetailPage() {
     navigate,
   ]);
 
-  function finishDeleteAndLeave(deletedId: string) {
+  function finishDeleteAndLeave(deletedId: string, startedUserId: string | null) {
     const detailKey = mealPlanDetailQueryKey(deletedId);
     if (mountedRef.current) {
       setIsDeleted(true);
       dialog.completeConfirm();
     }
-    void queryClient.cancelQueries({ queryKey: detailKey });
-    queryClient.removeQueries({ queryKey: detailKey });
-    if (getBootstrapUser(queryClient) !== null) {
-      queryClient.removeQueries({ queryKey: mealPlansListKeyPrefix, type: "inactive" });
-      void queryClient.invalidateQueries({
-        queryKey: mealPlansListKeyPrefix,
-        refetchType: "active",
-      });
+    if (isSameSignedInUser(queryClient, startedUserId)) {
+      void queryClient.cancelQueries({ queryKey: detailKey });
+      queryClient.removeQueries({ queryKey: detailKey });
+      refreshQueryPrefix(queryClient, mealPlansListKeyPrefix);
+      refreshQueryPrefix(queryClient, statsQueryKey);
     }
     if (mountedRef.current) {
       void navigate(returnTo, { replace: true });
@@ -161,13 +160,14 @@ export function MealPlanDetailPage() {
   }
 
   const deleteMutation = useMutation({
-    mutationFn: deleteMealPlan,
-    onSuccess(_data, deletedId) {
-      finishDeleteAndLeave(deletedId);
+    mutationFn: ({ deletedId }: { deletedId: string; startedUserId: string | null }) =>
+      deleteMealPlan(deletedId),
+    onSuccess(_data, { deletedId, startedUserId }) {
+      finishDeleteAndLeave(deletedId, startedUserId);
     },
-    onError(err, deletedId) {
+    onError(err, { deletedId, startedUserId }) {
       if (isNotFoundError(err)) {
-        finishDeleteAndLeave(deletedId);
+        finishDeleteAndLeave(deletedId, startedUserId);
         return;
       }
       if (mountedRef.current) dialog.failConfirm(getErrorMessage(err));
@@ -176,7 +176,10 @@ export function MealPlanDetailPage() {
 
   function handleConfirmDelete() {
     if (plan && !deleteMutation.isPending && dialog.beginConfirm()) {
-      deleteMutation.mutate(plan.id);
+      deleteMutation.mutate({
+        deletedId: plan.id,
+        startedUserId: getBootstrapUser(queryClient)?.id ?? null,
+      });
     }
   }
 

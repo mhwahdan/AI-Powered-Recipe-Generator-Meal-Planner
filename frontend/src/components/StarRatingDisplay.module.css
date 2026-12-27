@@ -1,0 +1,20 @@
+.rating {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.stars {
+  font-size: var(--text-base);
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+
+.text {
+  color: var(--color-text-muted);
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
+import { refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, getGenerationErrorMessage, isAbortError } from "../api/errors";
 import {
   type MealPlanWeek,
@@ -14,6 +15,7 @@ import {
   updateMealRecipeInWeek,
 } from "../api/mealPlans";
 import { recipeDetailQueryKey, recipesListKeyPrefix } from "../api/recipes";
+import { statsQueryKey } from "../api/stats";
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
 import styles from "./PlannedMealCard.module.css";
@@ -75,7 +77,8 @@ export function PlannedMealCard({ planId, day, slot, meal }: PlannedMealCardProp
         return;
       }
       queryClient.setQueryData(recipeDetailQueryKey(recipe.id), recipe);
-      void queryClient.invalidateQueries({ queryKey: recipesListKeyPrefix });
+      refreshQueryPrefix(queryClient, recipesListKeyPrefix);
+      refreshQueryPrefix(queryClient, statsQueryKey);
       queryClient.setQueryData<MealPlanWeek>(mealPlanDetailQueryKey(planId), (current) =>
         current ? updateMealRecipeInWeek(current, meal.entry_id, recipe.id) : current,
       );
