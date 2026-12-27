@@ -43,14 +43,17 @@ export function RecipeRatingForm({ recipeId, rating, onRecipeNotFound }: RecipeR
   const [selectedStars, setSelectedStars] = useState<number | null>(rating?.stars ?? null);
   const [comment, setComment] = useState(rating?.comment ?? "");
   const [statusMessage, setStatusMessage] = useState("");
-  const [focusTarget, setFocusTarget] = useState<{ kind: "stars" | "comment"; n: number } | null>(
-    null,
-  );
+  const [focusTarget, setFocusTarget] = useState<{
+    kind: "stars" | "comment" | "save";
+    n: number;
+  } | null>(null);
 
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
   const firstStarRef = useRef<HTMLInputElement | null>(null);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+  const handledFocusNRef = useRef(0);
 
   const {
     fieldErrors,
@@ -71,12 +74,6 @@ export function RecipeRatingForm({ recipeId, rating, onRecipeNotFound }: RecipeR
       busyRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!focusTarget) return;
-    if (focusTarget.kind === "stars") firstStarRef.current?.focus();
-    else commentRef.current?.focus();
-  }, [focusTarget]);
 
   function applyRatingCache(nextRating: Rating | null, startedUserId: string | null) {
     if (!isSameSignedInUser(queryClient, startedUserId)) return;
@@ -120,6 +117,7 @@ export function RecipeRatingForm({ recipeId, rating, onRecipeNotFound }: RecipeR
       setComment(saved.comment ?? "");
       clearErrors();
       setStatusMessage(`Rating saved: ${formatStarRatingText(saved.stars)}.`);
+      setFocusTarget((prev) => ({ kind: "save", n: (prev?.n ?? 0) + 1 }));
     },
     onError: (err, { startedUserId }) => handleMutationError(err, startedUserId),
   });
@@ -143,6 +141,22 @@ export function RecipeRatingForm({ recipeId, rating, onRecipeNotFound }: RecipeR
   const isSaving = saveMutation.isPending;
   const isRemoving = removeMutation.isPending;
   const isBusy = isSaving || isRemoving;
+
+  useEffect(() => {
+    if (!focusTarget || handledFocusNRef.current === focusTarget.n) return;
+    if (focusTarget.kind === "save") {
+      if (isBusy) return;
+      handledFocusNRef.current = focusTarget.n;
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        saveButtonRef.current?.focus();
+      }
+      return;
+    }
+    handledFocusNRef.current = focusTarget.n;
+    if (focusTarget.kind === "stars") firstStarRef.current?.focus();
+    else commentRef.current?.focus();
+  }, [focusTarget, isBusy]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -255,6 +269,7 @@ export function RecipeRatingForm({ recipeId, rating, onRecipeNotFound }: RecipeR
             type="submit"
             variant="primary"
             fullWidth={false}
+            buttonRef={saveButtonRef}
             disabled={isBusy}
             loading={isSaving}
             loadingLabel="Saving..."

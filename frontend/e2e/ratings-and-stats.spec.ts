@@ -82,14 +82,17 @@ test("AC-STAT-03: rate a recipe with keyboard, verify list and stats average of 
     await expect(fourStars).toBeChecked();
 
     await page.getByLabel("Comment (optional)").fill("Great weeknight meal");
+    const saveRatingButton = page.getByRole("button", { name: "Save rating" });
     const saveRatingDone = page.waitForResponse(
       (res) =>
         res.request().method() === "PUT" && res.url().endsWith(`/bff/recipes/${recipeId}/rating`),
     );
-    await page.getByRole("button", { name: "Save rating" }).click();
+    await saveRatingButton.focus();
+    await page.keyboard.press("Enter");
     expect((await saveRatingDone).status()).toBe(200);
 
     await expect(page.getByRole("status")).toContainText("Rating saved: 4 out of 5 stars.");
+    await expect(saveRatingButton).toBeFocused();
     await expect(page.getByRole("button", { name: "Remove rating" })).toBeVisible();
 
     // Saved list shows the rating as text without a reload.
