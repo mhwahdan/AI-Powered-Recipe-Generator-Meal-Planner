@@ -10,6 +10,8 @@ from app.shared.errors import Error
 from app.shared.schemas import (
     GeneratedRecipes,
     GenerateRecipesRequest,
+    Rating,
+    RatingInput,
     Recipe,
     RecipeContent,
     RecipePage,
@@ -124,3 +126,48 @@ def bff_delete_recipe(
     user_api: Annotated[UserCoreApi, Depends(require_user_core_api)],
 ) -> Response:
     return forward_to_core_api(user_api, "DELETE", f"/api/recipes/{recipe_id}")
+
+
+@router.put(
+    "/bff/recipes/{recipe_id}/rating",
+    operation_id="bffRateRecipe",
+    summary="Add or replace the rating of a saved recipe",
+    response_model=Rating,
+    responses={
+        401: {"model": Error, "description": "No valid session (`not_authenticated`)"},
+        403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
+        404: {"model": Error, "description": "Missing, or belongs to someone else (`not_found`)"},
+        422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+    },
+)
+def bff_rate_recipe(
+    recipe_id: UUID,
+    payload: RatingInput,
+    user_api: Annotated[UserCoreApi, Depends(require_user_core_api)],
+) -> Response:
+    return forward_to_core_api(
+        user_api,
+        "PUT",
+        f"/api/recipes/{recipe_id}/rating",
+        payload=payload,
+    )
+
+
+@router.delete(
+    "/bff/recipes/{recipe_id}/rating",
+    operation_id="bffDeleteRating",
+    summary="Remove a rating",
+    status_code=204,
+    response_class=Response,
+    responses={
+        401: {"model": Error, "description": "No valid session (`not_authenticated`)"},
+        403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
+        404: {"model": Error, "description": "Missing, or belongs to someone else (`not_found`)"},
+        422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+    },
+)
+def bff_delete_rating(
+    recipe_id: UUID,
+    user_api: Annotated[UserCoreApi, Depends(require_user_core_api)],
+) -> Response:
+    return forward_to_core_api(user_api, "DELETE", f"/api/recipes/{recipe_id}/rating")

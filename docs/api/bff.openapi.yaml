@@ -246,7 +246,7 @@ paths:
       - $ref: "#/components/parameters/RecipeId"
     put:
       operationId: bffRateRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Add or replace the rating of a saved recipe
       requestBody:
@@ -266,7 +266,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: bffDeleteRating
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Remove a rating
       responses:
@@ -408,7 +408,7 @@ paths:
   /bff/stats:
     get:
       operationId: bffGetStats
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [stats]
       summary: Totals for the signed-in user
       responses:

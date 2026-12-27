@@ -558,6 +558,25 @@ def test_app_openapi_matches_contract(
     assert differences == [], f"{name} contract differences:\n" + "\n".join(differences)
 
 
+@pytest.mark.parametrize(
+    ("name", "contract_path"),
+    [
+        ("api", API_CONTRACT_PATH),
+        ("bff", BFF_CONTRACT_PATH),
+    ],
+)
+def test_no_draft_operations_remain_in_either_contract(name: str, contract_path: Path) -> None:
+    """STAT-04: after step 4, no operation in either contract remains draft."""
+    contract = _load_contract(contract_path)
+    operations = _extract_operations(contract)
+    non_ready = [
+        f"{method.upper()} {path} ({op.get('operationId')}): {op.get('x-spec-status')!r}"
+        for (method, path), (op, _path_params) in sorted(operations.items())
+        if op.get("x-spec-status") != "ready"
+    ]
+    assert non_ready == [], f"{name} has non-ready operations:\n" + "\n".join(non_ready)
+
+
 # ---------------------------------------------------------------------------
 # Made-up document helpers for testing the comparator itself
 # ---------------------------------------------------------------------------
