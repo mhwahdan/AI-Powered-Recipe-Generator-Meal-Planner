@@ -375,23 +375,31 @@ test("SAVE-02: Generate again keeps results visible and sends original criteria 
 }) => {
   await signInAsDemo(page);
 
-  await page.getByLabel("Ingredients").fill("tomato");
-  await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("button", { name: "Remove tomato" })).toBeVisible();
-  await page.getByRole("button", { name: "Generate recipes" }).click();
+  const ingredientInput = page.getByRole("textbox", { name: "Ingredients" });
+  const addButton = page.getByRole("button", { name: "Add", exact: true });
+  const resultsHeading = page.getByRole("heading", {
+    name: "Generated recipes",
+    level: 2,
+    exact: true,
+  });
 
-  await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
+  await ingredientInput.fill("tomato");
+  await addButton.click();
+  await expect(page.getByRole("button", { name: "Remove tomato", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Generate recipes", exact: true }).click();
+
+  await expect(resultsHeading).toBeVisible();
   const firstRecipeTitle = (
     await page.getByRole("article").first().getByRole("heading", { level: 3 }).innerText()
   ).trim();
-  const generateAgainButton = page.getByRole("button", { name: "Generate again" });
+  const generateAgainButton = page.getByRole("button", { name: "Generate again", exact: true });
   await expect(generateAgainButton).toBeVisible();
 
   // Change form criteria after results arrive.
-  await page.getByLabel("Ingredients").fill("pasta");
-  await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("button", { name: "Remove pasta" })).toBeVisible();
-  await page.getByLabel("Servings").fill("4");
+  await ingredientInput.fill("pasta");
+  await addButton.click();
+  await expect(page.getByRole("button", { name: "Remove pasta", exact: true })).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Servings", exact: true }).fill("4");
 
   let capturedBody: unknown = null;
   let markStarted!: () => void;
@@ -414,11 +422,15 @@ test("SAVE-02: Generate again keeps results visible and sends original criteria 
   await regenerateStarted;
 
   // Results stay visible while loading and the button shows busy state without dropping focus.
-  await expect(page.getByRole("heading", { name: firstRecipeTitle, level: 3 })).toBeVisible();
-  const loadingButton = page.getByRole("button", { name: "Generating again..." });
+  await expect(
+    page.getByRole("heading", { name: firstRecipeTitle, level: 3, exact: true }),
+  ).toBeVisible();
+  const loadingButton = page.getByRole("button", { name: "Generating again...", exact: true });
   await expect(loadingButton).toHaveAttribute("aria-busy", "true");
   await expect(loadingButton).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByText(/Generating new recipes/i)).toBeVisible();
+  await expect(
+    page.getByText("Generating new recipes... This can take up to a minute.", { exact: true }),
+  ).toBeVisible();
 
   const regenerateDone = page.waitForResponse(
     (res) =>
@@ -436,5 +448,5 @@ test("SAVE-02: Generate again keeps results visible and sends original criteria 
     fresh: true,
   });
   await expect(generateAgainButton).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
+  await expect(resultsHeading).toBeVisible();
 });
