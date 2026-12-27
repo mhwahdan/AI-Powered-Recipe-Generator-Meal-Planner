@@ -6,7 +6,7 @@ These tasks split `docs/specs/03-meal-plans.md`. The rules in "How to use this f
 
 - [x] 3.01 Jobs, worker and plan generation
 - [x] 3.02 Saved plans and meal recipes
-- [ ] 3.03 Meal plan pages
+- [x] 3.03 Meal plan pages
 
 ---
 
