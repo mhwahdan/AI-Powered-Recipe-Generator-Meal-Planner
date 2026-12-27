@@ -1,18 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 
-import { getErrorMessage } from "../api/errors";
 import { getStats, statsQueryKey } from "../api/stats";
-import { Button } from "../components/Button";
 import { Card } from "../components/Card";
-import { FormMessage } from "../components/FormMessage";
+import { ErrorState } from "../components/ErrorState";
 import { StarRatingDisplay } from "../components/StarRatingDisplay";
 import { StatsBarList } from "../components/StatsBarList";
 import { formatAverageRating, formatDietName } from "../recipes/format";
 import styles from "./StatsPage.module.css";
 
 export function StatsPage() {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterRetryRef = useRef(false);
+
   useEffect(() => {
     document.title = "Stats - Meal Planner";
   }, []);
@@ -22,12 +23,25 @@ export function StatsPage() {
     isPending,
     isError,
     error,
+    errorUpdatedAt,
     isFetching,
     refetch,
   } = useQuery({
     queryKey: statsQueryKey,
     queryFn: ({ signal }) => getStats(signal),
   });
+
+  useEffect(() => {
+    if (focusAfterRetryRef.current && !isPending && !isFetching && !isError && stats) {
+      focusAfterRetryRef.current = false;
+      headingRef.current?.focus();
+    }
+  }, [isPending, isFetching, isError, stats]);
+
+  function handleRetry() {
+    focusAfterRetryRef.current = true;
+    void refetch();
+  }
 
   if (isPending) {
     return (
@@ -43,21 +57,12 @@ export function StatsPage() {
   if (isError) {
     return (
       <Card title="Stats">
-        <div className={styles.errorState}>
-          <FormMessage variant="error">{getErrorMessage(error)}</FormMessage>
-          <div>
-            <Button
-              type="button"
-              variant="primary"
-              fullWidth={false}
-              loading={isFetching}
-              loadingLabel="Retrying..."
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          </div>
-        </div>
+        <ErrorState
+          error={error}
+          isRetrying={isFetching}
+          errorUpdatedAt={errorUpdatedAt}
+          onRetry={handleRetry}
+        />
       </Card>
     );
   }
@@ -65,7 +70,7 @@ export function StatsPage() {
   const isEmpty = stats.total_recipes === 0 && stats.total_meal_plans === 0;
 
   return (
-    <Card title="Stats">
+    <Card title="Stats" headingRef={headingRef}>
       <div className={styles.content}>
         <dl className={styles.summaryGrid}>
           <div className={styles.summaryItem}>

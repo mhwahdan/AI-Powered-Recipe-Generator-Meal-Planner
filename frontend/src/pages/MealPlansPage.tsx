@@ -54,6 +54,7 @@ export function MealPlansPage() {
   const mountedRef = useRef(true);
   const finishedJobIdsRef = useRef<Set<string>>(new Set());
   const progressRef = useRef<HTMLDivElement>(null);
+  const focusAfterRetryRef = useRef(false);
 
   const {
     fieldErrors,
@@ -89,6 +90,7 @@ export function MealPlansPage() {
     isPending,
     isError,
     error,
+    errorUpdatedAt,
     isFetching,
     isPlaceholderData,
     isFetchedAfterMount,
@@ -105,6 +107,18 @@ export function MealPlansPage() {
     isFetching,
     isPlaceholderData,
   });
+
+  useEffect(() => {
+    if (focusAfterRetryRef.current && !isPending && !isFetching && !isError) {
+      focusAfterRetryRef.current = false;
+      pagination.headingRef.current?.focus();
+    }
+  }, [isPending, isFetching, isError, pagination.headingRef]);
+
+  function handleRetryPlans() {
+    focusAfterRetryRef.current = true;
+    void refetch();
+  }
 
   useEffect(() => {
     if (!data || !isFetchedAfterMount || isPlaceholderData) {
@@ -267,6 +281,7 @@ export function MealPlansPage() {
         isPending={isPending}
         isError={isError}
         error={error}
+        errorUpdatedAt={errorUpdatedAt}
         isFetching={isFetching}
         isPastEnd={pagination.isPastEnd}
         isPageLoading={pagination.isPageLoading}
@@ -275,7 +290,7 @@ export function MealPlansPage() {
         totalPages={pagination.totalPages}
         headingRef={pagination.headingRef}
         fromState={fromState}
-        onRetry={() => void refetch()}
+        onRetry={handleRetryPlans}
         onPageChange={pagination.goToPage}
       />
     </div>

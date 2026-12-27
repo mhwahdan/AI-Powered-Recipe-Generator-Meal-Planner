@@ -28,7 +28,6 @@
   }
 }
 
-.errorState,
 .emptyState,
 .content {
   display: flex;

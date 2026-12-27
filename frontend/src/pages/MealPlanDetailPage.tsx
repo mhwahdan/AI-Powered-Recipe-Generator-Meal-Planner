@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
@@ -15,7 +15,7 @@ import { statsQueryKey } from "../api/stats";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { FormMessage } from "../components/FormMessage";
+import { ErrorState } from "../components/ErrorState";
 import { PlannedMealCard } from "../components/PlannedMealCard";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { formatDietLabel, formatServings, formatShortDate, isValidUuid } from "../recipes/format";
@@ -52,9 +52,15 @@ function stripFocusHeading(state: unknown): unknown {
   return Object.keys(next).length > 0 ? next : null;
 }
 
-function MealPlanNotFoundCard({ backTo }: { backTo: string }) {
+function MealPlanNotFoundCard({
+  backTo,
+  headingRef,
+}: {
+  backTo: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <Card title="Meal plan not found">
+    <Card title="Meal plan not found" headingRef={headingRef}>
       <p>We couldn&apos;t find this meal plan. It may have been deleted or doesn&apos;t exist.</p>
       <p>
         <Link to={backTo}>Back to meal plans</Link>
@@ -75,6 +81,8 @@ export function MealPlanDetailPage() {
 
   const mountedRef = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const notFoundHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterRetryRef = useRef(false);
   const handledAutoFocusKeyRef = useRef<string | null>(null);
   const dialog = useConfirmDialog();
 
@@ -90,6 +98,7 @@ export function MealPlanDetailPage() {
     isPending,
     isError,
     error,
+    errorUpdatedAt,
     isFetching,
     refetch,
   } = useQuery({
@@ -99,6 +108,24 @@ export function MealPlanDetailPage() {
   });
 
   const isNotFound = !isValidId || (isError && isNotFoundError(error));
+
+  useEffect(() => {
+    if (!focusAfterRetryRef.current || isPending || isFetching) {
+      return;
+    }
+    if (isNotFound) {
+      focusAfterRetryRef.current = false;
+      notFoundHeadingRef.current?.focus();
+    } else if (!isError && plan) {
+      focusAfterRetryRef.current = false;
+      headingRef.current?.focus();
+    }
+  }, [isPending, isFetching, isError, isNotFound, plan]);
+
+  function handleRetry() {
+    focusAfterRetryRef.current = true;
+    void refetch();
+  }
 
   useEffect(() => {
     document.title = isNotFound
@@ -184,7 +211,7 @@ export function MealPlanDetailPage() {
   }
 
   if (isNotFound) {
-    return <MealPlanNotFoundCard backTo={returnTo} />;
+    return <MealPlanNotFoundCard backTo={returnTo} headingRef={notFoundHeadingRef} />;
   }
 
   if (isPending || isDeleted) {
@@ -201,24 +228,17 @@ export function MealPlanDetailPage() {
   if (isError) {
     return (
       <Card title="Meal plan">
-        <div className={styles.errorState}>
-          <FormMessage variant="error">{getErrorMessage(error)}</FormMessage>
-          <div className={styles.actions}>
-            <Button
-              type="button"
-              variant="primary"
-              fullWidth={false}
-              loading={isFetching}
-              loadingLabel="Retrying..."
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
+        <ErrorState
+          error={error}
+          isRetrying={isFetching}
+          errorUpdatedAt={errorUpdatedAt}
+          onRetry={handleRetry}
+          secondaryAction={
             <Link to={returnTo} className={styles.backLink}>
               Back to meal plans
             </Link>
-          </div>
-        </div>
+          }
+        />
       </Card>
     );
   }
@@ -245,7 +265,7 @@ export function MealPlanDetailPage() {
         ) : null}
 
         <p className={styles.allergyNote} role="note">
-          These meals are AI-generated. Always check ingredients if you have food allergies or
+          These meals are AI-generated. Always check the ingredients if you have food allergies or
           dietary restrictions.
         </p>
 

@@ -15,7 +15,7 @@ import { statsQueryKey } from "../api/stats";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { FormMessage } from "../components/FormMessage";
+import { ErrorState } from "../components/ErrorState";
 import { RecipeDetails } from "../components/RecipeDetails";
 import { RecipeInspiration } from "../components/RecipeInspiration";
 import { RecipeRatingForm } from "../components/RecipeRatingForm";
@@ -65,7 +65,9 @@ export function RecipeDetailPage() {
   const [notFoundRecipeId, setNotFoundRecipeId] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const notFoundHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterRetryRef = useRef(false);
   const dialog = useConfirmDialog();
 
   useEffect(() => {
@@ -80,6 +82,7 @@ export function RecipeDetailPage() {
     isPending,
     isError,
     error,
+    errorUpdatedAt,
     isFetching,
     refetch,
   } = useQuery({
@@ -96,6 +99,24 @@ export function RecipeDetailPage() {
       notFoundHeadingRef.current?.focus();
     }
   }, [notFoundRecipeId, recipeId]);
+
+  useEffect(() => {
+    if (!focusAfterRetryRef.current || isPending || isFetching) {
+      return;
+    }
+    if (isNotFound) {
+      focusAfterRetryRef.current = false;
+      notFoundHeadingRef.current?.focus();
+    } else if (!isError && recipe) {
+      focusAfterRetryRef.current = false;
+      headingRef.current?.focus();
+    }
+  }, [isPending, isFetching, isError, isNotFound, recipe]);
+
+  function handleRetry() {
+    focusAfterRetryRef.current = true;
+    void refetch();
+  }
 
   useEffect(() => {
     if (isNotFound) {
@@ -179,24 +200,17 @@ export function RecipeDetailPage() {
   if (isError) {
     return (
       <Card title="Recipe">
-        <div className={styles.errorState}>
-          <FormMessage variant="error">{getErrorMessage(error)}</FormMessage>
-          <div className={styles.actions}>
-            <Button
-              type="button"
-              variant="primary"
-              fullWidth={false}
-              loading={isFetching}
-              loadingLabel="Retrying..."
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
+        <ErrorState
+          error={error}
+          isRetrying={isFetching}
+          errorUpdatedAt={errorUpdatedAt}
+          onRetry={handleRetry}
+          secondaryAction={
             <Link to={returnTo} className={styles.backLink}>
               Back to saved recipes
             </Link>
-          </div>
-        </div>
+          }
+        />
       </Card>
     );
   }
@@ -204,7 +218,7 @@ export function RecipeDetailPage() {
   const isDeleting = deleteMutation.isPending;
 
   return (
-    <Card title={recipe.title}>
+    <Card title={recipe.title} headingRef={headingRef}>
       <div className={styles.content}>
         <p className={styles.allergyNote} role="note">
           This recipe is AI-generated. Always check the ingredients if you have food allergies or
