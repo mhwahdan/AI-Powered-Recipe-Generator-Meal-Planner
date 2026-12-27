@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import logging
-import re
 import time
 import warnings
 from collections.abc import Awaitable, Callable
@@ -46,31 +45,13 @@ MAX_TRANSIENT_RETRIES = 2
 MAX_INVALID_RETRIES = 1
 RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
 MAX_OUTPUT_TOKENS = 8192
-_REQUIRES_CONTINUATION_WARNING = (
-    r"Interaction stopped before completion \(status='requires_continuation'\)"
+
+# Silence the SDK warning when automatic_continuation=False hits requires_continuation.
+warnings.filterwarnings(
+    "ignore",
+    message=r"Interaction stopped before completion \(status='requires_continuation'\)",
+    category=UserWarning,
 )
-
-
-def _ensure_continuation_warning_filter() -> None:
-    if warnings.filters:
-        action, pattern, category, module, lineno = warnings.filters[0]
-        if (
-            action == "ignore"
-            and category is UserWarning
-            and isinstance(pattern, re.Pattern)
-            and pattern.pattern == _REQUIRES_CONTINUATION_WARNING
-            and module is None
-            and lineno == 0
-        ):
-            return
-    warnings.filterwarnings(
-        "ignore",
-        message=_REQUIRES_CONTINUATION_WARNING,
-        category=UserWarning,
-    )
-
-
-_ensure_continuation_warning_filter()
 
 type _Tokens = tuple[int | None, int | None, int | None, int | None]
 
@@ -243,7 +224,6 @@ class GeminiRecipeGenerator:
 
         try:
             async with asyncio.timeout(remaining):
-                _ensure_continuation_warning_filter()
                 interaction = await client.aio.interactions.create(
                     model=self._model,
                     input=user_input,

@@ -1,13 +1,16 @@
 import asyncio
 import json
 import logging
+import os
+import subprocess
+import sys
 import threading
 import time
-import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -934,8 +937,7 @@ def test_real_sdk_null_quantity_round_trips() -> None:
 
 
 def test_real_sdk_silences_requires_continuation_user_warning() -> None:
-    """REC-08: requires_continuation UserWarning from the SDK is silenced around the call."""
-    import google.genai._interactions_continuation as continuation
+    """REC-08: fresh Python process suppresses requires_continuation warning, not others."""
 
     def _serve(handler: BaseHTTPRequestHandler) -> None:
         resp = json.dumps(
@@ -952,24 +954,48 @@ def test_real_sdk_silences_requires_continuation_user_warning() -> None:
         handler.end_headers()
         handler.wfile.write(resp)
 
-    continuation._incomplete_continuation_warned = False
-    with (
-        _fake_gemini_server(_serve) as (server_url, seen),
-        warnings.catch_warnings(record=True) as caught,
-    ):
-        warnings.simplefilter("always")
-        generator = GeminiRecipeGenerator(
-            api_key="FAKE-KEY-CONT",
-            model="test-model",
-            http_options=types.HttpOptions(base_url=server_url),
-            sleep=lambda _s: asyncio.sleep(0),
-        )
-        with pytest.raises(AiInvalidResponseError) as exc_info:
-            asyncio.run(generator.generate_recipes(GenerateRecipesRequest(ingredients=["tomato"])))
+    script = (
+        "import asyncio, sys, warnings\n"
+        "from google.genai import types\n"
+        "from app.ai.gemini import GeminiRecipeGenerator\n"
+        "from app.ai.interface import AiInvalidResponseError\n"
+        "from app.shared.schemas import GenerateRecipesRequest\n"
+        "generator = GeminiRecipeGenerator(\n"
+        "    api_key='FAKE-KEY-CONT',\n"
+        "    model='test-model',\n"
+        "    http_options=types.HttpOptions(base_url=sys.argv[1]),\n"
+        "    sleep=lambda _s: asyncio.sleep(0),\n"
+        ")\n"
+        "try:\n"
+        "    req = GenerateRecipesRequest(ingredients=['tomato'])\n"
+        "    asyncio.run(generator.generate_recipes(req))\n"
+        "except AiInvalidResponseError as exc:\n"
+        "    assert exc.__cause__ is None\n"
+        "    assert exc.__context__ is None\n"
+        "else:\n"
+        "    raise AssertionError('Expected AiInvalidResponseError')\n"
+        "warnings.warn('other-user-warning-sentinel', UserWarning)\n"
+    )
+    backend_dir = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["GEMINI_API_KEY"] = ""
+    env.pop("PYTHONWARNINGS", None)
 
-    _assert_unchained_error(exc_info.value)
+    with _fake_gemini_server(_serve) as (server_url, seen):
+        result = subprocess.run(
+            [sys.executable, "-c", script, server_url],
+            cwd=backend_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     assert len(seen) == 2
-    assert [w for w in caught if issubclass(w.category, UserWarning)] == []
+    assert "Interaction stopped before completion" not in result.stderr
+    assert "requires_continuation" not in result.stderr
+    assert "other-user-warning-sentinel" in result.stderr
 
 
 def test_real_sdk_slow_drip_server_is_stopped_by_total_timeout() -> None:
