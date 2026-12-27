@@ -121,11 +121,37 @@ export function toNetworkApiError(cause: unknown): ApiError {
   });
 }
 
+export function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "AbortError";
+}
+
 export function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.message.trim() !== "") {
     return error.message;
   }
   return "Something went wrong. Please try again.";
+}
+
+export function getGenerationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "ai_unavailable":
+        return "The recipe generator is temporarily unavailable. Please try again in a minute.";
+      case "ai_invalid_response":
+        return "We got an unusable answer from the recipe generator. Please try again.";
+      case "ai_timeout":
+        return "Generating recipes took too long. Try again with fewer ingredients or try later.";
+      case "network_error":
+        return "Could not reach the server. Check your connection and try again.";
+      case "service_unavailable":
+        return "The service is temporarily unavailable. Please try again in a moment.";
+      case "validation_error":
+        return "Check your ingredients and servings, then try again.";
+      default:
+        return getErrorMessage(error);
+    }
+  }
+  return "Could not generate recipes. Please try again.";
 }
 
 export interface ExtractedFormErrors<TField extends string> {
@@ -147,10 +173,15 @@ export function extractFormErrors<TField extends string>(
   let matchedCount = 0;
 
   for (const item of error.fields) {
-    if (knownSet.has(item.field)) {
-      const field = item.field as TField;
-      if (fieldErrors[field] === undefined) {
-        fieldErrors[field] = item.message;
+    const topField = item.field.split(".")[0] ?? item.field;
+    const matchedField = knownSet.has(item.field)
+      ? (item.field as TField)
+      : knownSet.has(topField)
+        ? (topField as TField)
+        : null;
+    if (matchedField !== null) {
+      if (fieldErrors[matchedField] === undefined) {
+        fieldErrors[matchedField] = item.message;
         matchedCount += 1;
       }
     } else {

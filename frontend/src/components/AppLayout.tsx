@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { logout } from "../api/auth";
 import { clearSessionAfterLogout, useBootstrapQuery } from "../api/bootstrap";
@@ -77,6 +77,27 @@ export function AppLayout() {
           <Link to="/" className={styles.brand}>
             Meal Planner
           </Link>
+
+          <nav aria-label="Main" className={styles.nav}>
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+              }
+            >
+              Generate
+            </NavLink>
+            <NavLink
+              to="/recipes"
+              end
+              className={({ isActive }) =>
+                isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+              }
+            >
+              Saved recipes
+            </NavLink>
+          </nav>
 
           <div className={styles.account}>
             {bootstrap?.user ? <span className={styles.email}>{bootstrap.user.email}</span> : null}

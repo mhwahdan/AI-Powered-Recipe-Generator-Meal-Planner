@@ -54,11 +54,42 @@ export function useFormErrors<TField extends string>(fields: readonly TField[]) 
     return true;
   }
 
-  function handleError(error: unknown, knownFields: readonly TField[] = fields): void {
+  function finishSubmit(): void {
+    submittingRef.current = false;
+  }
+
+  function setFieldError(field: TField, message: string | undefined): void {
+    setFieldErrors((current) => {
+      if (message === undefined) {
+        if (current[field] === undefined) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[field];
+        return next;
+      }
+      return { ...current, [field]: message };
+    });
+  }
+
+  function clearErrors(): void {
+    setFieldErrors({});
+    setFormError(null);
+  }
+
+  function handleError(
+    error: unknown,
+    knownFields: readonly TField[] = fields,
+    overrideMessage?: string,
+  ): void {
     submittingRef.current = false;
     const extracted = extractFormErrors(error, knownFields);
     setFieldErrors(extracted.fieldErrors);
-    setFormError(extracted.formError);
+    setFormError(
+      overrideMessage !== undefined && extracted.formError !== null
+        ? overrideMessage
+        : extracted.formError,
+    );
 
     const firstErrorField = knownFields.find((field) => extracted.fieldErrors[field]);
     errorFocusTargetRef.current = firstErrorField
@@ -73,6 +104,9 @@ export function useFormErrors<TField extends string>(fields: readonly TField[]) 
     fieldRefs,
     formErrorRef,
     beginSubmit,
+    finishSubmit,
+    setFieldError,
+    clearErrors,
     handleError,
   };
 }

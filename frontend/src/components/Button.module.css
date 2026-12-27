@@ -50,6 +50,21 @@
   background-color: var(--color-primary-subtle);
 }
 
+.danger {
+  background-color: var(--color-error);
+  border-color: var(--color-error);
+  color: var(--color-on-primary);
+}
+
+.danger:hover:not(:disabled) {
+  background-color: var(--color-error-text);
+  border-color: var(--color-error-text);
+}
+
+.danger:focus-visible {
+  outline-color: var(--color-error);
+}
+
 .button:disabled {
   background-color: var(--color-disabled-bg);
   border-color: var(--color-disabled-border);

@@ -53,7 +53,13 @@ const errorMiddleware: Middleware = {
   },
 
   onError({ error }) {
-    return error instanceof ApiError ? error : toNetworkApiError(error);
+    if (error instanceof ApiError) {
+      return error;
+    }
+    if ((error instanceof DOMException || error instanceof Error) && error.name === "AbortError") {
+      return error;
+    }
+    return toNetworkApiError(error);
   },
 };
 
