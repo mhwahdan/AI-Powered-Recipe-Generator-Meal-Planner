@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -13,8 +12,8 @@ from app.ai import (
     create_recipe_generator,
 )
 from app.api.auth import get_current_user
+from app.api.dependencies import get_db_session
 from app.api.settings import ApiSettings
-from app.db.session import DatabaseRuntime
 from app.domain import RecipeNotFoundError
 from app.domain import delete_recipe as delete_saved_recipe
 from app.domain import get_recipe as get_saved_recipe
@@ -31,13 +30,6 @@ from app.shared.schemas import (
 )
 
 router = APIRouter(tags=["recipes"])
-
-
-def _get_db_session(request: Request) -> Iterator[Session]:
-    runtime = request.app.state.db_runtime
-    assert isinstance(runtime, DatabaseRuntime)
-    with runtime.session_scope() as session:
-        yield session
 
 
 def _get_recipe_generator(request: Request) -> RecipeGenerator:
@@ -132,7 +124,7 @@ async def generate_recipes(
 )
 def list_recipes(
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> RecipePage:
@@ -164,7 +156,7 @@ def list_recipes(
 def save_recipe(
     payload: RecipeContent,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Recipe:
     return save_new_recipe(session, user_id=current_user.id, content=payload)
 
@@ -192,7 +184,7 @@ def save_recipe(
 def get_recipe(
     recipe_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Recipe:
     try:
         return get_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)
@@ -228,7 +220,7 @@ def get_recipe(
 def delete_recipe(
     recipe_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Response:
     try:
         delete_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)

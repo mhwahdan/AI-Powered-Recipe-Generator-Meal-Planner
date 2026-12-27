@@ -10,6 +10,8 @@ from app.shared.schemas import (
     _clean_text,
 )
 
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+
 
 class AiError(Exception):
     """Base error raised when recipe or meal plan generation fails."""
