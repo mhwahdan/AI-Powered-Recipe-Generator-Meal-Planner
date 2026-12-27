@@ -5,7 +5,7 @@ These tasks split `docs/specs/02-recipes.md`. The rules in "How to use this file
 ## Progress
 
 - [x] 2.01 Generate recipes
-- [ ] 2.02 Save, list, view and delete recipes
+- [x] 2.02 Save, list, view and delete recipes
 - [ ] 2.03 Recipe pages
 
 ---
