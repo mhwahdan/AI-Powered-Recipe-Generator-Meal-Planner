@@ -2,7 +2,12 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
-from app.ai.dietary_words import FORBIDDEN_WORDS, SAFE_PHRASES
+from app.ai.dietary_words import (
+    FORBIDDEN_WORDS,
+    SAFE_PHRASES,
+    SAFE_PREFIX_STOP_WORDS,
+    SAFE_PREFIXES,
+)
 from app.shared.schemas import Diet, RecipeContent
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -53,20 +58,47 @@ def tokens_contain_phrase(tokens: Sequence[str], phrase: Sequence[str]) -> bool:
     return _find_phrase_index(tokens, phrase) != -1
 
 
-def _mask_safe_phrases(tokens: list[str], safe_phrases: Sequence[str]) -> list[str | None]:
-    masked: list[str | None] = list(tokens)
+def _mask_phrases(tokens: list[str | None], phrases: Sequence[str]) -> None:
     tokenized = sorted(
-        (normalize_tokens(phrase) for phrase in safe_phrases),
+        (normalize_tokens(phrase) for phrase in phrases),
         key=len,
         reverse=True,
     )
     for phrase in tokenized:
         if not phrase:
             continue
-        while (idx := _find_phrase_index(masked, phrase)) != -1:
+        while (idx := _find_phrase_index(tokens, phrase)) != -1:
             for offset in range(len(phrase)):
-                masked[idx + offset] = None
-    return masked
+                tokens[idx + offset] = None
+
+
+def _mask_safe_prefixes(tokens: list[str | None], diet: Diet) -> None:
+    ordered = sorted(
+        (
+            (normalize_tokens(prefix), words)
+            for prefix, diets, words in SAFE_PREFIXES
+            if diet in diets
+        ),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+    for prefix, neutralized_words in ordered:
+        if not prefix:
+            continue
+        while (idx := _find_phrase_index(tokens, prefix)) != -1:
+            end = idx + len(prefix)
+            for offset in range(idx, end):
+                tokens[offset] = None
+            span_end = end
+            while span_end < len(tokens):
+                current = tokens[span_end]
+                if current is None or current in SAFE_PREFIX_STOP_WORDS:
+                    break
+                span_end += 1
+            if span_end > end:
+                food_span = tokens[end:span_end]
+                _mask_phrases(food_span, neutralized_words)
+                tokens[end:span_end] = food_span
 
 
 def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
@@ -79,7 +111,9 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     if not tokens:
         return False
 
-    masked = _mask_safe_phrases(tokens, SAFE_PHRASES.get(diet, ()))
+    masked: list[str | None] = list(tokens)
+    _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
+    _mask_safe_prefixes(masked, diet)
     for entry in forbidden:
         phrase = normalize_tokens(entry)
         if phrase and _find_phrase_index(masked, phrase) != -1:

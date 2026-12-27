@@ -94,6 +94,50 @@ def _recipe(
         (Diet.KOSHER, "ham"),
         (Diet.KOSHER, "shrimp"),
         (Diet.KOSHER, "gelatin"),
+        # Newly added missed ingredients (review point 6)
+        (Diet.NUT_FREE, "mixed nuts"),
+        (Diet.NUT_FREE, "chopped nuts"),
+        (Diet.NUT_FREE, "nutella"),
+        (Diet.GLUTEN_FREE, "burger buns"),
+        (Diet.GLUTEN_FREE, "baguette"),
+        (Diet.GLUTEN_FREE, "sourdough"),
+        (Diet.GLUTEN_FREE, "pita"),
+        (Diet.GLUTEN_FREE, "naan"),
+        (Diet.GLUTEN_FREE, "crackers"),
+        (Diet.GLUTEN_FREE, "ramen"),
+        (Diet.GLUTEN_FREE, "udon"),
+        (Diet.GLUTEN_FREE, "orzo"),
+        (Diet.GLUTEN_FREE, "lasagne"),
+        (Diet.GLUTEN_FREE, "lasagna"),
+        (Diet.GLUTEN_FREE, "fettuccine"),
+        (Diet.GLUTEN_FREE, "linguine"),
+        (Diet.GLUTEN_FREE, "ciabatta"),
+        (Diet.GLUTEN_FREE, "focaccia"),
+        (Diet.GLUTEN_FREE, "non-alcoholic beer"),
+        (Diet.VEGAN, "half and half"),
+        (Diet.VEGAN, "halloumi"),
+        (Diet.VEGAN, "gruyere"),
+        (Diet.VEGAN, "parmigiano"),
+        (Diet.VEGAN, "pecorino"),
+        (Diet.VEGAN, "burrata"),
+        (Diet.DAIRY_FREE, "half and half"),
+        (Diet.DAIRY_FREE, "halloumi"),
+        (Diet.DAIRY_FREE, "gruyere"),
+        (Diet.DAIRY_FREE, "parmigiano"),
+        (Diet.DAIRY_FREE, "pecorino"),
+        (Diet.DAIRY_FREE, "burrata"),
+        (Diet.VEGAN, "worcestershire sauce"),
+        (Diet.VEGETARIAN, "worcestershire sauce"),
+        (Diet.VEGETARIAN, "meatballs"),
+        (Diet.VEGETARIAN, "mince"),
+        (Diet.VEGETARIAN, "minced meat"),
+        (Diet.VEGAN, "meatballs"),
+        (Diet.VEGAN, "mince"),
+        (Diet.VEGAN, "minced meat"),
+        (Diet.PESCATARIAN, "meatballs"),
+        (Diet.PESCATARIAN, "mince"),
+        (Diet.PESCATARIAN, "minced meat"),
+        (Diet.HALAL, "marsala"),
     ],
 )
 def test_dietary_check_rejects_forbidden_words(diet: Diet, ingredient: str) -> None:
@@ -139,6 +183,50 @@ def test_dietary_check_rejects_forbidden_words(diet: Diet, ingredient: str) -> N
         (Diet.LOW_CARB, "pasta"),
         (Diet.LOW_CARB, "bread"),
         (Diet.LOW_CARB, "honey"),
+        # Newly added safe phrases and prefix rules (review point 6)
+        (Diet.VEGETARIAN, "oyster mushrooms"),
+        (Diet.VEGAN, "oyster mushrooms"),
+        (Diet.KOSHER, "oyster mushrooms"),
+        (Diet.VEGETARIAN, "cauliflower steak"),
+        (Diet.VEGAN, "cauliflower steak"),
+        (Diet.PESCATARIAN, "cauliflower steak"),
+        (Diet.VEGETARIAN, "minced garlic"),
+        (Diet.VEGAN, "butter beans"),
+        (Diet.DAIRY_FREE, "butter beans"),
+        (Diet.VEGAN, "butter lettuce"),
+        (Diet.DAIRY_FREE, "butter lettuce"),
+        (Diet.VEGAN, "nut butter"),
+        (Diet.DAIRY_FREE, "nut butter"),
+        (Diet.VEGAN, "cream of coconut"),
+        (Diet.DAIRY_FREE, "cream of coconut"),
+        (Diet.VEGAN, "oat cream"),
+        (Diet.DAIRY_FREE, "oat cream"),
+        (Diet.VEGAN, "soy yogurt"),
+        (Diet.DAIRY_FREE, "soy yogurt"),
+        (Diet.VEGAN, "almond yogurt"),
+        (Diet.DAIRY_FREE, "almond yogurt"),
+        (Diet.VEGAN, "cashew cream"),
+        (Diet.DAIRY_FREE, "cashew cream"),
+        (Diet.VEGAN, "coconut yogurt"),
+        (Diet.DAIRY_FREE, "coconut yogurt"),
+        (Diet.VEGAN, "plant-based milk"),
+        (Diet.DAIRY_FREE, "plant-based milk"),
+        (Diet.VEGAN, "non-dairy milk"),
+        (Diet.DAIRY_FREE, "non-dairy milk"),
+        (Diet.VEGAN, "dairy-free cream cheese"),
+        (Diet.DAIRY_FREE, "dairy-free cream cheese"),
+        (Diet.VEGAN, "flax egg"),
+        (Diet.VEGAN, "vegan parmesan"),
+        (Diet.GLUTEN_FREE, "gluten-free breadcrumbs"),
+        (Diet.GLUTEN_FREE, "gluten-free spaghetti"),
+        (Diet.GLUTEN_FREE, "zucchini noodles"),
+        (Diet.GLUTEN_FREE, "shirataki noodles"),
+        (Diet.GLUTEN_FREE, "ginger beer"),
+        (Diet.GLUTEN_FREE, "root beer"),
+        (Diet.GLUTEN_FREE, "ginger ale"),
+        (Diet.HALAL, "ginger ale"),
+        (Diet.NUT_FREE, "nut-free chocolate"),
+        (Diet.NUT_FREE, "coconut"),
     ],
 )
 def test_dietary_check_allows_safe_phrases_and_non_matches(diet: Diet, ingredient: str) -> None:
@@ -158,6 +246,30 @@ def test_safe_phrases_do_not_leak_across_diets() -> None:
 
     assert ingredient_violates_diet("almond flour", Diet.GLUTEN_FREE) is False
     assert ingredient_violates_diet("almond flour", Diet.NUT_FREE) is True
+
+    assert ingredient_violates_diet("vegan cheese", Diet.DAIRY_FREE) is False
+    assert ingredient_violates_diet("vegan cheese", Diet.VEGAN) is False
+
+    assert ingredient_violates_diet("gluten-free bread", Diet.GLUTEN_FREE) is False
+    assert ingredient_violates_diet("gluten-free egg bread", Diet.VEGAN) is True
+
+    assert ingredient_violates_diet("dairy-free chocolate with nuts", Diet.NUT_FREE) is True
+    assert ingredient_violates_diet("dairy-free chicken", Diet.VEGAN) is True
+
+    assert ingredient_violates_diet("nut butter", Diet.VEGAN) is False
+    assert ingredient_violates_diet("nut butter", Diet.DAIRY_FREE) is False
+    assert ingredient_violates_diet("nut butter", Diet.NUT_FREE) is True
+
+    assert ingredient_violates_diet("egg-free mayonnaise", Diet.VEGAN) is False
+    assert ingredient_violates_diet("egg-free cheddar", Diet.VEGAN) is True
+
+    assert ingredient_violates_diet("meat-free meatballs", Diet.VEGETARIAN) is False
+    assert ingredient_violates_diet("meat-free meatballs", Diet.VEGAN) is False
+    assert ingredient_violates_diet("meat-free meatballs", Diet.PESCATARIAN) is False
+    assert ingredient_violates_diet("meat-free cheddar", Diet.VEGAN) is True
+
+    assert ingredient_violates_diet("alcohol-free marsala", Diet.HALAL) is False
+    assert ingredient_violates_diet("non-alcoholic beer", Diet.GLUTEN_FREE) is True
 
 
 def test_dietary_check_only_inspects_ingredient_names() -> None:
