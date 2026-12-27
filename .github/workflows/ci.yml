@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
   pull_request:
 
 permissions:
@@ -337,3 +339,234 @@ jobs:
               print(f"Failing upstream jobs: {failed}", file=sys.stderr)
               sys.exit(1)
           PY
+
+  publish-amd64:
+    name: publish-amd64
+    needs: [secrets, backend, frontend, contracts, app, scale, ci-passed]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend_digest: ${{ steps.build.outputs.backend_digest }}
+      frontend_digest: ${{ steps.build.outputs.frontend_digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to GitHub Container Registry
+        shell: bash
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push linux/amd64 images by digest
+        id: build
+        shell: bash
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          PLATFORM: linux/amd64
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match v<number>.<number>.<number>." >&2
+            exit 1
+          fi
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          source_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          docker buildx create --name multiarch --driver docker-container --use
+          docker buildx inspect --bootstrap
+          for component in backend frontend; do
+            image="ghcr.io/${repo_lower}/${component}"
+            meta_file="${RUNNER_TEMP}/${component}-metadata.json"
+            docker buildx build \
+              --platform "${PLATFORM}" \
+              --provenance=false \
+              --sbom=false \
+              --label "org.opencontainers.image.source=${source_url}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --output "type=image,name=${image},push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "${meta_file}" \
+              "./${component}"
+            digest="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "${meta_file}")"
+            if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "Unexpected digest for ${component}: ${digest}" >&2
+              exit 1
+            fi
+            echo "${component}_digest=${digest}" >> "${GITHUB_OUTPUT}"
+          done
+
+  publish-arm64:
+    name: publish-arm64
+    needs: [secrets, backend, frontend, contracts, app, scale, ci-passed]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend_digest: ${{ steps.build.outputs.backend_digest }}
+      frontend_digest: ${{ steps.build.outputs.frontend_digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to GitHub Container Registry
+        shell: bash
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push linux/arm64 images by digest
+        id: build
+        shell: bash
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          PLATFORM: linux/arm64
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match v<number>.<number>.<number>." >&2
+            exit 1
+          fi
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          source_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          docker buildx create --name multiarch --driver docker-container --use
+          docker buildx inspect --bootstrap
+          for component in backend frontend; do
+            image="ghcr.io/${repo_lower}/${component}"
+            meta_file="${RUNNER_TEMP}/${component}-metadata.json"
+            docker buildx build \
+              --platform "${PLATFORM}" \
+              --provenance=false \
+              --sbom=false \
+              --label "org.opencontainers.image.source=${source_url}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --output "type=image,name=${image},push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "${meta_file}" \
+              "./${component}"
+            digest="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "${meta_file}")"
+            if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "Unexpected digest for ${component}: ${digest}" >&2
+              exit 1
+            fi
+            echo "${component}_digest=${digest}" >> "${GITHUB_OUTPUT}"
+          done
+
+  publish:
+    name: publish
+    needs: [secrets, backend, frontend, contracts, app, scale, ci-passed, publish-amd64, publish-arm64]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    concurrency:
+      group: publish-images
+      cancel-in-progress: false
+    steps:
+      - name: Log in to GitHub Container Registry
+        shell: bash
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Publish multi-platform image manifests
+        shell: bash
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          BACKEND_AMD64_DIGEST: ${{ needs.publish-amd64.outputs.backend_digest }}
+          BACKEND_ARM64_DIGEST: ${{ needs.publish-arm64.outputs.backend_digest }}
+          FRONTEND_AMD64_DIGEST: ${{ needs.publish-amd64.outputs.frontend_digest }}
+          FRONTEND_ARM64_DIGEST: ${{ needs.publish-arm64.outputs.frontend_digest }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            tag_one="${GITHUB_SHA}"
+            tag_two="main"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ] && [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tag_one="${GITHUB_REF_NAME}"
+            tag_two="latest"
+          else
+            echo "Ref ${GITHUB_REF} is not eligible for publishing." >&2
+            exit 1
+          fi
+
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          source_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          for component in backend frontend; do
+            if [ "${component}" = "backend" ]; then
+              amd64_digest="${BACKEND_AMD64_DIGEST}"
+              arm64_digest="${BACKEND_ARM64_DIGEST}"
+            else
+              amd64_digest="${FRONTEND_AMD64_DIGEST}"
+              arm64_digest="${FRONTEND_ARM64_DIGEST}"
+            fi
+            for digest in "${amd64_digest}" "${arm64_digest}"; do
+              if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+                echo "Unexpected digest for ${component}: ${digest}" >&2
+                exit 1
+              fi
+            done
+            image="ghcr.io/${repo_lower}/${component}"
+            docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.source=${source_url}" \
+              --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --tag "${image}:${tag_one}" \
+              --tag "${image}:${tag_two}" \
+              "${image}@${amd64_digest}" \
+              "${image}@${arm64_digest}"
+            docker buildx imagetools inspect "${image}:${tag_one}"
+          done
+
+  release:
+    name: release
+    needs: [secrets, backend, frontend, contracts, app, scale, ci-passed, publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag ${TAG_NAME} does not match v<number>.<number>.<number>." >&2
+            exit 1
+          fi
+          gh release create "${TAG_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${TAG_NAME}" \
+            --verify-tag \
+            --generate-notes

@@ -5,7 +5,7 @@ These tasks split `docs/specs/05-polish.md`. The rules in "How to use this file"
 ## Progress
 
 - [x] 5.01 Fewer Gemini calls
-- [ ] 5.02 Published images
+- [x] 5.02 Published images
 - [ ] 5.03 Final polish and README
 
 ---
