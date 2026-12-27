@@ -9,6 +9,7 @@ import sqlalchemy.orm
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from jwt.algorithms import ECAlgorithm
+from pydantic import ValidationError
 from sqlalchemy.engine import URL
 
 import app.db.session as db_session_module
@@ -343,3 +344,85 @@ def test_two_app_instances_share_nothing_for_generation() -> None:
     assert resp_a.json()["recipes"][0]["title"] == "From A"
     assert resp_b.json()["recipes"][0]["title"] == "From B"
     assert calls == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("raw_quantity", "expected"),
+    [
+        (None, None),
+        ("", ""),
+        ("   ", ""),
+        ("  " + "a" * 60 + "  ", "a" * 60),
+    ],
+)
+def test_ingredient_quantity_accepts_null_empty_spaces_and_60_chars(
+    raw_quantity: str | None,
+    expected: str | None,
+) -> None:
+    """REC-14: Ingredient.quantity allows null, trims spaces, and allows up to 60 chars."""
+    ingredient = Ingredient.model_validate({"name": "salt", "quantity": raw_quantity})
+    assert ingredient.quantity == expected
+
+
+@pytest.mark.parametrize("bad_quantity", ["a" * 61, "a\x00b"])
+def test_ingredient_quantity_rejects_too_long_and_null_character(bad_quantity: str) -> None:
+    """REC-14: Ingredient.quantity rejects >60 chars and null characters."""
+    with pytest.raises(ValidationError):
+        Ingredient.model_validate({"name": "salt", "quantity": bad_quantity})
+
+
+def test_recipe_content_accepts_null_quantity_and_null_total_minutes() -> None:
+    """REC-03: RecipeContent accepts null ingredient quantity and null total_minutes."""
+    recipe = RecipeContent.model_validate(
+        {
+            "title": "Simple Salt Water",
+            "instructions": "Stir salt into water.",
+            "ingredients": [{"name": "salt", "quantity": None}],
+            "dietary_tags": [],
+            "servings": 2,
+            "total_minutes": None,
+        }
+    )
+    assert recipe.ingredients[0].quantity is None
+    assert recipe.total_minutes is None
+
+
+def test_generate_recipes_endpoint_returns_null_quantity() -> None:
+    """REC-01, REC-03: POST /api/recipes/generate succeeds when an ingredient quantity is null."""
+
+    class _NullQuantityGenerator:
+        async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+            _ = request
+            return [
+                RecipeContent.model_validate(
+                    {
+                        "title": "Tomato Salad",
+                        "instructions": "Slice tomatoes and sprinkle with salt.",
+                        "ingredients": [
+                            {"name": "tomato", "quantity": "2 medium"},
+                            {"name": "salt", "quantity": None},
+                        ],
+                        "dietary_tags": [],
+                        "servings": 2,
+                        "total_minutes": None,
+                    }
+                )
+            ]
+
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(
+            settings=_make_settings(jwks.url),
+            recipe_generator_factory=lambda _s: _NullQuantityGenerator(),
+        )
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato"]},
+            )
+
+    assert response.status_code == 200
+    recipe = response.json()["recipes"][0]
+    assert recipe["ingredients"][1] == {"name": "salt", "quantity": None}
+    assert recipe["total_minutes"] is None

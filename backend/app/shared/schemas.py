@@ -42,19 +42,13 @@ def _clean_text(value: object) -> object:
     return value.strip()
 
 
-def _clean_optional_text(value: object) -> object:
-    if value is None:
-        return None
-    return _clean_text(value)
-
-
 def _dedupe_diets(value: list[Diet]) -> list[Diet]:
     return list(dict.fromkeys(value))
 
 
 class Ingredient(BaseModel):
     name: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=100)]
-    quantity: Annotated[str | None, BeforeValidator(_clean_optional_text), Field(max_length=60)]
+    quantity: Annotated[str, BeforeValidator(_clean_text), Field(max_length=60)] | None
 
 
 class RecipeContent(BaseModel):
