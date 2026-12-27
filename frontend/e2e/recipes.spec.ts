@@ -369,3 +369,72 @@ test("REC-21: delayed delete refreshes the recipes list on screen without reques
     await deleteRecipes(page, createdIds);
   }
 });
+
+test("SAVE-02: Generate again keeps results visible and sends original criteria with fresh: true", async ({
+  page,
+}) => {
+  await signInAsDemo(page);
+
+  await page.getByLabel("Ingredients").fill("tomato");
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("button", { name: "Remove tomato" })).toBeVisible();
+  await page.getByRole("button", { name: "Generate recipes" }).click();
+
+  await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
+  const firstRecipeTitle = (
+    await page.getByRole("article").first().getByRole("heading", { level: 3 }).innerText()
+  ).trim();
+  const generateAgainButton = page.getByRole("button", { name: "Generate again" });
+  await expect(generateAgainButton).toBeVisible();
+
+  // Change form criteria after results arrive.
+  await page.getByLabel("Ingredients").fill("pasta");
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("button", { name: "Remove pasta" })).toBeVisible();
+  await page.getByLabel("Servings").fill("4");
+
+  let capturedBody: unknown = null;
+  let markStarted!: () => void;
+  let releaseRegenerate!: () => void;
+  const regenerateStarted = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const regenerateRelease = new Promise<void>((resolve) => {
+    releaseRegenerate = resolve;
+  });
+
+  await page.route("**/bff/recipes/generate", async (route) => {
+    capturedBody = route.request().postDataJSON();
+    markStarted();
+    await regenerateRelease;
+    await route.continue();
+  });
+
+  await generateAgainButton.click();
+  await regenerateStarted;
+
+  // Results stay visible while loading and the button shows busy state without dropping focus.
+  await expect(page.getByRole("heading", { name: firstRecipeTitle, level: 3 })).toBeVisible();
+  const loadingButton = page.getByRole("button", { name: "Generating again..." });
+  await expect(loadingButton).toHaveAttribute("aria-busy", "true");
+  await expect(loadingButton).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByText(/Generating new recipes/i)).toBeVisible();
+
+  const regenerateDone = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" && new URL(res.url()).pathname === "/bff/recipes/generate",
+  );
+  releaseRegenerate();
+  expect((await regenerateDone).status()).toBe(200);
+  await page.unroute("**/bff/recipes/generate");
+
+  expect(capturedBody).toEqual({
+    ingredients: ["tomato"],
+    dietary_preferences: [],
+    servings: 2,
+    count: 3,
+    fresh: true,
+  });
+  await expect(generateAgainButton).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Generated recipes", level: 2 })).toBeVisible();
+});
