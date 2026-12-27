@@ -38,7 +38,17 @@ def _extract_env_example_keys(path: Path) -> set[str]:
 def test_compose_only_frontend_publishes_port_and_no_container_names() -> None:
     compose = _load_compose(COMPOSE_PATH)
     services = compose["services"]
-    expected_services = {"db", "setup", "auth", "redis", "api", "worker", "bff", "frontend"}
+    expected_services = {
+        "db",
+        "setup",
+        "auth",
+        "redis",
+        "recipe-tools",
+        "api",
+        "worker",
+        "bff",
+        "frontend",
+    }
     assert set(services.keys()) == expected_services
 
     for name, cfg in services.items():
@@ -57,6 +67,7 @@ def test_compose_networks_match_set_16() -> None:
         "setup": {"data"},
         "auth": {"web", "data"},
         "redis": {"web"},
+        "recipe-tools": {"web"},
         "api": {"web", "data"},
         "worker": {"web", "data"},
         "bff": {"web"},
@@ -170,6 +181,22 @@ def test_compose_secrets_and_env_isolation() -> None:
     assert not any("auth_key" in str(v) for v in frontend_volumes)
 
 
+def test_compose_recipe_tools_is_isolated_and_optional() -> None:
+    """MCP-01, MCP-05: only the TheMealDB key, a health check, and nobody waits for it."""
+    services = _load_compose(COMPOSE_PATH)["services"]
+    recipe_tools = services["recipe-tools"]
+    assert recipe_tools["build"] == {"context": "./backend"}
+    assert recipe_tools["environment"] == {"MEALDB_API_KEY": "${MEALDB_API_KEY:-1}"}
+    assert "app.recipe_tools.main:create_app" in recipe_tools["command"]
+    assert "/health" in " ".join(recipe_tools["healthcheck"]["test"])
+    assert not {"user", "volumes", "depends_on", "ports"} & recipe_tools.keys()
+    for name, cfg in services.items():
+        # Recipes must work without the search (MCP-06), so no container waits for it.
+        assert "recipe-tools" not in cfg.get("depends_on", {}), name
+        if name != "recipe-tools":
+            assert "MEALDB_API_KEY" not in cfg.get("environment", {}), name
+
+
 def test_env_example_documents_all_compose_variables() -> None:
     referenced = (
         _extract_env_refs(COMPOSE_PATH)
@@ -189,7 +216,7 @@ def test_compose_images_override_covers_all_built_services_only() -> None:
     assert set(override.keys()) == {"services"}
 
     built_services = {name for name, cfg in base["services"].items() if "build" in cfg}
-    assert built_services == {"setup", "api", "worker", "bff", "frontend"}
+    assert built_services == {"setup", "recipe-tools", "api", "worker", "bff", "frontend"}
     assert set(override["services"].keys()) == built_services
 
     for name, cfg in override["services"].items():

@@ -95,6 +95,40 @@ services:
       retries: 5
       start_period: 10s
 
+  # MCP server that searches real recipes on TheMealDB. Recipes also work without it (MCP-06).
+  recipe-tools:
+    build:
+      context: ./backend
+    command:
+      [
+        "uvicorn",
+        "app.recipe_tools.main:create_app",
+        "--factory",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--timeout-graceful-shutdown",
+        "5",
+      ]
+    environment:
+      # TheMealDB's public key for development. It isn't a secret.
+      MEALDB_API_KEY: ${MEALDB_API_KEY:-1}
+    networks:
+      - web
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
   api:
     build:
       context: ./backend
