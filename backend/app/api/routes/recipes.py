@@ -17,11 +17,15 @@ from app.domain import RecipeInUseError, RecipeNotFoundError
 from app.domain import delete_recipe as delete_saved_recipe
 from app.domain import get_recipe as get_saved_recipe
 from app.domain import list_recipes as list_saved_recipes
+from app.domain import rate_recipe as rate_saved_recipe
+from app.domain import remove_rating as remove_saved_rating
 from app.domain import save_recipe as save_new_recipe
 from app.shared.errors import AppError, Error
 from app.shared.schemas import (
     GeneratedRecipes,
     GenerateRecipesRequest,
+    Rating,
+    RatingInput,
     Recipe,
     RecipeContent,
     RecipePage,
@@ -196,4 +200,74 @@ def delete_recipe(
             code="recipe_in_use",
             message="This recipe is used in a meal plan. Remove it from the plan before deleting.",
         ) from None
+    return Response(status_code=204)
+
+
+@router.put(
+    "/api/recipes/{recipe_id}/rating",
+    operation_id="rateRecipe",
+    summary="Add or replace the rating of a saved recipe",
+    response_model=Rating,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        404: {
+            "model": Error,
+            "description": "Missing, or belongs to someone else (`not_found`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def rate_recipe(
+    recipe_id: UUID,
+    payload: RatingInput,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> Rating:
+    try:
+        return rate_saved_recipe(
+            session,
+            user_id=current_user.id,
+            recipe_id=recipe_id,
+            payload=payload,
+        )
+    except RecipeNotFoundError:
+        raise AppError(status_code=404, code="not_found", message="Recipe not found.") from None
+
+
+@router.delete(
+    "/api/recipes/{recipe_id}/rating",
+    operation_id="deleteRating",
+    summary="Remove a rating",
+    status_code=204,
+    response_class=Response,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        404: {
+            "model": Error,
+            "description": "Missing, or belongs to someone else (`not_found`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def delete_rating(
+    recipe_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> Response:
+    try:
+        remove_saved_rating(session, user_id=current_user.id, recipe_id=recipe_id)
+    except RecipeNotFoundError:
+        raise AppError(status_code=404, code="not_found", message="Recipe not found.") from None
     return Response(status_code=204)
