@@ -18,6 +18,7 @@ from app.ai.interface import (
     AiTimeoutError,
     AiUnavailableError,
     GeneratedMealPlan,
+    MealRecipeRequest,
 )
 from app.api.main import create_app
 from app.api.settings import ApiSettings
@@ -191,7 +192,9 @@ def test_generate_recipes_maps_ai_errors_without_leaking_details(
     """AC-REC-05, AC-REC-06, REC-08: AI errors map cleanly to the Error contract."""
 
     class _FailingGenerator:
-        async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+        async def generate_recipes(
+            self, request: GenerateRecipesRequest | MealRecipeRequest
+        ) -> list[RecipeContent]:
             _ = request
             raise exc
 
@@ -401,7 +404,9 @@ def test_generate_recipes_endpoint_returns_null_quantity() -> None:
     """REC-01, REC-03: POST /api/recipes/generate succeeds when an ingredient quantity is null."""
 
     class _NullQuantityGenerator:
-        async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+        async def generate_recipes(
+            self, request: GenerateRecipesRequest | MealRecipeRequest
+        ) -> list[RecipeContent]:
             _ = request
             return [
                 RecipeContent.model_validate(

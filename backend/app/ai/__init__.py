@@ -7,6 +7,7 @@ from app.ai.interface import (
     AiUnavailableError,
     GeneratedMeal,
     GeneratedMealPlan,
+    MealRecipeRequest,
     RecipeGenerator,
 )
 
@@ -18,6 +19,7 @@ __all__ = [
     "AiUnavailableError",
     "GeneratedMeal",
     "GeneratedMealPlan",
+    "MealRecipeRequest",
     "RecipeGenerator",
     "create_recipe_generator",
 ]
