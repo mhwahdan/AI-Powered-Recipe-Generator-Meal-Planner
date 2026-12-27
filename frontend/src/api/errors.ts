@@ -132,9 +132,40 @@ export function getErrorMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+export function formatDailyLimitMessage(now: Date = new Date()): string {
+  const resetAt = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0),
+  );
+  const timeText = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(resetAt);
+
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const resetDay = new Date(resetAt.getFullYear(), resetAt.getMonth(), resetAt.getDate());
+
+  let when: string;
+  if (resetDay.getTime() === today.getTime()) {
+    when = `today at ${timeText}`;
+  } else if (resetDay.getTime() === tomorrow.getTime()) {
+    when = `tomorrow at ${timeText}`;
+  } else {
+    when = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(resetAt);
+  }
+  return `You've reached your daily limit. You can try again ${when}.`;
+}
+
 export function getGenerationErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case "daily_limit_reached":
+        return formatDailyLimitMessage();
       case "ai_unavailable":
         return "The recipe generator is temporarily unavailable. Please try again in a minute.";
       case "ai_invalid_response":
@@ -180,6 +211,8 @@ function readErrorCode(error: unknown): string | null {
 export function getMealPlanErrorMessage(error: unknown): string {
   const code = readErrorCode(error);
   switch (code) {
+    case "daily_limit_reached":
+      return formatDailyLimitMessage();
     case "ai_unavailable":
       return "The meal plan generator is temporarily unavailable. Check your inputs and try again in a minute.";
     case "ai_invalid_response":

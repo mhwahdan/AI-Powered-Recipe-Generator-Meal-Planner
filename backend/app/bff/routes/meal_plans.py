@@ -32,6 +32,10 @@ router = APIRouter(tags=["meal-plans"])
             "description": "The user already has a plan being generated (`job_in_progress`)",
         },
         422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+        429: {
+            "model": Error,
+            "description": "Daily generation limit reached (`daily_limit_reached`)",
+        },
         503: {
             "model": Error,
             "description": "A service we depend on can't be reached (`service_unavailable`)",
@@ -143,6 +147,10 @@ def bff_delete_meal_plan(
         403: {"model": Error, "description": "Sent from another website (`origin_mismatch`)"},
         404: {"model": Error, "description": "Missing, or belongs to someone else (`not_found`)"},
         422: {"model": Error, "description": "Invalid input (`validation_error`)"},
+        429: {
+            "model": Error,
+            "description": "Daily generation limit reached (`daily_limit_reached`)",
+        },
         502: {
             "model": Error,
             "description": "Gemini's answer was unusable (`ai_invalid_response`)",

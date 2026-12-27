@@ -12,6 +12,33 @@ DEFAULT_JWKS_TIMEOUT_SECONDS = 3.0
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
 DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS = 2.0
 DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS = 2.0
+DEFAULT_REDIS_GUARD_TIMEOUT_SECONDS = 0.5
+DEFAULT_DAILY_GENERATION_LIMIT = 40
+DEFAULT_DEMO_DAILY_GENERATION_LIMIT = 20
+
+
+def _validate_positive_int(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive whole number, got {value!r}.")
+
+
+def _parse_positive_int_env(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None:
+        return default
+    normalized = raw.strip()
+    if not normalized:
+        return default
+    if not (normalized.isascii() and normalized.isdigit()):
+        raise ValueError(
+            f"Environment variable {name} must be a positive whole number, got {raw!r}."
+        )
+    parsed = int(normalized)
+    if parsed <= 0:
+        raise ValueError(
+            f"Environment variable {name} must be a positive whole number, got {raw!r}."
+        )
+    return parsed
 
 
 @dataclass(frozen=True)
@@ -25,6 +52,9 @@ class ApiSettings:
     redis_url: str = field(default=DEFAULT_REDIS_URL, repr=False)
     redis_connect_timeout_seconds: float = DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS
     redis_socket_timeout_seconds: float = DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS
+    redis_guard_timeout_seconds: float = DEFAULT_REDIS_GUARD_TIMEOUT_SECONDS
+    daily_generation_limit: int = DEFAULT_DAILY_GENERATION_LIMIT
+    demo_daily_generation_limit: int = DEFAULT_DEMO_DAILY_GENERATION_LIMIT
 
     def __post_init__(self) -> None:
         normalized_model = self.gemini_model.strip() or DEFAULT_GEMINI_MODEL
@@ -46,6 +76,10 @@ class ApiSettings:
             raise ValueError("redis_connect_timeout_seconds must be positive.")
         if self.redis_socket_timeout_seconds <= 0:
             raise ValueError("redis_socket_timeout_seconds must be positive.")
+        if self.redis_guard_timeout_seconds <= 0:
+            raise ValueError("redis_guard_timeout_seconds must be positive.")
+        _validate_positive_int("daily_generation_limit", self.daily_generation_limit)
+        _validate_positive_int("demo_daily_generation_limit", self.demo_daily_generation_limit)
 
     def __repr__(self) -> str:
         return (
@@ -53,7 +87,9 @@ class ApiSettings:
             f"database={self.database!r}, "
             f"gemini_model={self.gemini_model!r}, "
             f"auth_url={redact_url(self.auth_url)!r}, "
-            f"redis_url={redact_url(self.redis_url)!r})"
+            f"redis_url={redact_url(self.redis_url)!r}, "
+            f"daily_generation_limit={self.daily_generation_limit!r}, "
+            f"demo_daily_generation_limit={self.demo_daily_generation_limit!r})"
         )
 
     @property
@@ -72,9 +108,17 @@ def get_api_settings(environ: Mapping[str, str] | None = None) -> ApiSettings:
     gemini_api_key = env.get("GEMINI_API_KEY", "").strip()
     gemini_model = env.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
     redis_url = env.get("REDIS_URL", DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
+    daily_generation_limit = _parse_positive_int_env(
+        env, "DAILY_GENERATION_LIMIT", DEFAULT_DAILY_GENERATION_LIMIT
+    )
+    demo_daily_generation_limit = _parse_positive_int_env(
+        env, "DEMO_DAILY_GENERATION_LIMIT", DEFAULT_DEMO_DAILY_GENERATION_LIMIT
+    )
     return ApiSettings(
         database=database,
         gemini_api_key=gemini_api_key,
         gemini_model=gemini_model,
         redis_url=redis_url,
+        daily_generation_limit=daily_generation_limit,
+        demo_daily_generation_limit=demo_daily_generation_limit,
     )

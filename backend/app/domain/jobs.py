@@ -115,8 +115,10 @@ def start_meal_plan_job(
     user_id: UUID,
     request: GenerateMealPlanRequest,
     enqueue_job: Callable[[UUID], None],
+    reserve_generation: Callable[[], bool] | None = None,
+    release_generation: Callable[[], None] | None = None,
 ) -> Job:
-    """Expire stale jobs, commit a queued row, then enqueue only its ID (PLAN-01..03, 07)."""
+    """Expire stale jobs, reserve limit, commit queued row, then enqueue only its ID."""
     expired = expire_stale_jobs_for_user(
         session,
         user_id=user_id,
@@ -124,6 +126,13 @@ def start_meal_plan_job(
     )
     if expired > 0:
         session.commit()
+
+    active = get_active_job_for_user(session, user_id=user_id)
+    session.rollback()
+    if active is not None:
+        raise JobInProgressError("A meal plan is already being generated.")
+
+    reserved = reserve_generation() if reserve_generation is not None else False
 
     job_id = uuid4()
     input_payload = request.model_dump(mode="json")
@@ -137,8 +146,15 @@ def start_meal_plan_job(
         session.commit()
     except IntegrityError as exc:
         session.rollback()
+        if reserved and release_generation is not None:
+            release_generation()
         if _is_active_job_unique_violation(exc):
             raise JobInProgressError("A meal plan is already being generated.") from None
+        raise
+    except Exception:
+        session.rollback()
+        if reserved and release_generation is not None:
+            release_generation()
         raise
 
     job = _to_job(row)
@@ -156,6 +172,8 @@ def start_meal_plan_job(
                 job.id,
                 type(cleanup_exc).__name__,
             )
+        if reserved and release_generation is not None:
+            release_generation()
         raise JobQueueUnavailableError("Could not enqueue meal plan job.") from None
 
     return job

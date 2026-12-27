@@ -165,6 +165,7 @@ paths:
         "401": { $ref: "#/components/responses/NotAuthenticated" }
         "403": { $ref: "#/components/responses/OriginMismatch" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/DailyLimitReached" }
         "502": { $ref: "#/components/responses/AiInvalidResponse" }
         "503": { $ref: "#/components/responses/AiUnavailable" }
         "504": { $ref: "#/components/responses/AiTimeout" }
@@ -302,6 +303,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/DailyLimitReached" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /bff/jobs/{job_id}:
@@ -389,6 +391,7 @@ paths:
         "403": { $ref: "#/components/responses/OriginMismatch" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/DailyLimitReached" }
         "502": { $ref: "#/components/responses/AiInvalidResponse" }
         "503": { $ref: "#/components/responses/AiUnavailable" }
         "504": { $ref: "#/components/responses/AiTimeout" }
@@ -504,6 +507,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    DailyLimitReached:
+      description: Daily generation limit reached (`daily_limit_reached`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
     Error:
@@ -574,6 +582,7 @@ components:
           items: { $ref: "#/components/schemas/Diet" }
         servings: { type: integer, minimum: 1, maximum: 12, default: 2 }
         count: { type: integer, minimum: 1, maximum: 3, default: 3 }
+        fresh: { type: boolean, default: false }
     Ingredient:
       type: object
       required: [name, quantity]

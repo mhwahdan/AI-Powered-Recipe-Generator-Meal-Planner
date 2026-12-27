@@ -1,6 +1,7 @@
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
@@ -16,7 +17,9 @@ from app.api.auth import (
     JwksKeyStore,
     require_access_token,
 )
+from app.api.daily_limit import DailyLimitStore, create_guard_redis_client
 from app.api.queue import JobQueue, RqJobQueue
+from app.api.recipe_cache import RecipeCache
 from app.api.routes import (
     jobs_router,
     meal_plans_router,
@@ -73,6 +76,7 @@ def create_app(
     *,
     settings: ApiSettings | None = None,
     clock: Callable[[], float] | None = None,
+    utc_now: Callable[[], datetime] | None = None,
     recipe_generator_factory: Callable[[ApiSettings], RecipeGenerator] | None = None,
     db_engine: Engine | None = None,
     job_queue: JobQueue | None = None,
@@ -93,6 +97,21 @@ def create_app(
         if job_queue is None
         else job_queue
     )
+    guard_connect_timeout = min(
+        resolved_settings.redis_connect_timeout_seconds,
+        resolved_settings.redis_guard_timeout_seconds,
+    )
+    guard_socket_timeout = min(
+        resolved_settings.redis_socket_timeout_seconds,
+        resolved_settings.redis_guard_timeout_seconds,
+    )
+    guard_redis_client = create_guard_redis_client(
+        resolved_settings.redis_url,
+        connect_timeout_seconds=guard_connect_timeout,
+        socket_timeout_seconds=guard_socket_timeout,
+    )
+    recipe_cache = RecipeCache(guard_redis_client)
+    daily_limit_store = DailyLimitStore(guard_redis_client, utc_now=utc_now)
     jwks_store = JwksKeyStore(
         resolved_settings.jwks_url,
         timeout_seconds=resolved_settings.jwks_timeout_seconds,
@@ -105,6 +124,7 @@ def create_app(
         try:
             yield
         finally:
+            guard_redis_client.close()
             if owns_job_queue:
                 resolved_job_queue.close()
             jwks_store.close()
@@ -125,6 +145,8 @@ def create_app(
     app.state.health_probe = health_probe
     app.state.db_runtime = db_runtime
     app.state.job_queue = resolved_job_queue
+    app.state.recipe_cache = recipe_cache
+    app.state.daily_limit_store = daily_limit_store
     app.state.jwks_store = jwks_store
     app.state.token_verifier = token_verifier
     app.state.recipe_generator_factory = recipe_generator_factory

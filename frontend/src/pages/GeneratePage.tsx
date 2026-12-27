@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { getGenerationErrorMessage, isAbortError } from "../api/errors";
 import { type RecipeContent, generateRecipes } from "../api/recipes";
+import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { FormMessage } from "../components/FormMessage";
 import { GeneratedRecipeCard } from "../components/GeneratedRecipeCard";
 import { RecipeCriteriaForm } from "../components/RecipeCriteriaForm";
 import { useFormErrors } from "../hooks/useFormErrors";
@@ -17,16 +19,38 @@ import styles from "./GeneratePage.module.css";
 interface GenerationResults {
   batchId: number;
   recipes: RecipeContent[];
+  criteria: RecipeCriteriaValues;
+}
+
+type GenerationAction = "generate" | "regenerate";
+
+interface GenerateVariables {
+  action: GenerationAction;
+  criteria: RecipeCriteriaValues;
+  body: Parameters<typeof generateRecipes>[0];
+  signal: AbortSignal;
+}
+
+function snapshotCriteria(values: RecipeCriteriaValues): RecipeCriteriaValues {
+  return {
+    ingredients: [...values.ingredients],
+    dietary_preferences: [...values.dietary_preferences],
+    servings: values.servings,
+  };
 }
 
 export function GeneratePage() {
   const [results, setResults] = useState<GenerationResults | null>(null);
+  const [activeAction, setActiveAction] = useState<GenerationAction | null>(null);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
+  const [regenerateErrorFocusCount, setRegenerateErrorFocusCount] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const [resultsFocusCount, setResultsFocusCount] = useState(0);
 
   const mountedRef = useRef(true);
   const abortControllerRef = useRef<AbortController | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const regenerateErrorRef = useRef<HTMLDivElement>(null);
   const batchCounterRef = useRef(0);
 
   const {
@@ -59,54 +83,99 @@ export function GeneratePage() {
     }
   }, [resultsFocusCount]);
 
+  useEffect(() => {
+    if (regenerateErrorFocusCount > 0) {
+      regenerateErrorRef.current?.focus();
+    }
+  }, [regenerateErrorFocusCount]);
+
   const generateMutation = useMutation({
-    mutationFn: ({
-      body,
-      signal,
-    }: {
-      body: Parameters<typeof generateRecipes>[0];
-      signal: AbortSignal;
-    }) => generateRecipes(body, signal),
-    onSuccess(data) {
+    mutationFn: ({ body, signal }: GenerateVariables) => generateRecipes(body, signal),
+    onSuccess(data, variables) {
       abortControllerRef.current = null;
       finishSubmit();
       if (!mountedRef.current) {
         return;
       }
+      setActiveAction(null);
+      setRegenerateError(null);
       batchCounterRef.current += 1;
-      setResults({ batchId: batchCounterRef.current, recipes: data.recipes });
+      setResults({
+        batchId: batchCounterRef.current,
+        recipes: data.recipes,
+        criteria: variables.criteria,
+      });
       const count = data.recipes.length;
       setAnnouncement(count === 1 ? "1 recipe ready." : `${count} recipes ready.`);
       setResultsFocusCount((value) => value + 1);
     },
-    onError(error) {
+    onError(error, variables) {
       abortControllerRef.current = null;
       if (!mountedRef.current || isAbortError(error)) {
         finishSubmit();
         return;
       }
-      handleError(error, RECIPE_CRITERIA_FIELDS, getGenerationErrorMessage(error));
+      setActiveAction(null);
+      const message = getGenerationErrorMessage(error);
+      if (variables.action === "regenerate") {
+        finishSubmit();
+        setRegenerateError(message);
+        setRegenerateErrorFocusCount((value) => value + 1);
+        return;
+      }
+      handleError(error, RECIPE_CRITERIA_FIELDS, message);
     },
   });
 
   const isGenerating = generateMutation.isPending;
+  const isSubmittingForm = isGenerating && activeAction === "generate";
+  const isRegenerating = isGenerating && activeAction === "regenerate";
 
   function handleGenerate(values: RecipeCriteriaValues): boolean {
     if (!beginSubmit(isGenerating)) {
       return false;
     }
+    const criteria = snapshotCriteria(values);
+    setRegenerateError(null);
+    setActiveAction("generate");
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     generateMutation.mutate({
+      action: "generate",
+      criteria,
       body: {
-        ...values,
+        ...criteria,
         count: DEFAULT_RECIPE_COUNT,
+        fresh: false,
       },
       signal: controller.signal,
     });
     return true;
+  }
+
+  function handleGenerateAgain(): void {
+    if (!results || !beginSubmit(isGenerating)) {
+      return;
+    }
+    const criteria = snapshotCriteria(results.criteria);
+    setRegenerateError(null);
+    setActiveAction("regenerate");
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    generateMutation.mutate({
+      action: "regenerate",
+      criteria,
+      body: {
+        ...criteria,
+        count: DEFAULT_RECIPE_COUNT,
+        fresh: true,
+      },
+      signal: controller.signal,
+    });
   }
 
   return (
@@ -119,7 +188,8 @@ export function GeneratePage() {
         <RecipeCriteriaForm
           submitLabel="Generate recipes"
           loadingLabel="Generating..."
-          isSubmitting={isGenerating}
+          isSubmitting={isSubmittingForm}
+          disabled={isRegenerating}
           statusMessage="Generating recipes... This can take up to a minute."
           formError={formError}
           fieldErrors={fieldErrors}
@@ -152,6 +222,29 @@ export function GeneratePage() {
             {results.recipes.map((recipe, index) => (
               <GeneratedRecipeCard key={`${results.batchId}-${index}`} recipe={recipe} />
             ))}
+          </div>
+          {regenerateError ? (
+            <FormMessage variant="error" messageRef={regenerateErrorRef}>
+              {regenerateError}
+            </FormMessage>
+          ) : null}
+          <div className={styles.regenerateRow}>
+            <Button
+              type="button"
+              variant="secondary"
+              fullWidth={false}
+              ariaDisabled={isGenerating}
+              loading={isRegenerating}
+              loadingLabel="Generating again..."
+              onClick={handleGenerateAgain}
+            >
+              Generate again
+            </Button>
+            {isRegenerating ? (
+              <p className={styles.regenerateStatus} role="status" aria-live="polite">
+                Generating new recipes... This can take up to a minute.
+              </p>
+            ) : null}
           </div>
         </section>
       ) : null}

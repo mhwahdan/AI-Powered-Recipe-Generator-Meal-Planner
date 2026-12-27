@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -6,13 +8,24 @@ from sqlalchemy.orm import Session
 
 from app.ai import AiError, RecipeGenerator
 from app.api.auth import get_current_user
+from app.api.daily_limit import (
+    DailyLimitStore,
+    RedisUnavailableError,
+    daily_limit_error,
+    limit_for_user,
+)
 from app.api.dependencies import (
     PageQuery,
     PageSizeQuery,
+    get_api_settings_dep,
+    get_daily_limit_store,
     get_db_session,
+    get_recipe_cache,
     get_recipe_generator,
     map_ai_error,
 )
+from app.api.recipe_cache import RecipeCache
+from app.api.settings import ApiSettings
 from app.domain import RecipeInUseError, RecipeNotFoundError
 from app.domain import delete_recipe as delete_saved_recipe
 from app.domain import get_recipe as get_saved_recipe
@@ -33,6 +46,7 @@ from app.shared.schemas import (
 )
 
 router = APIRouter(tags=["recipes"])
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -48,6 +62,10 @@ router = APIRouter(tags=["recipes"])
         422: {
             "model": Error,
             "description": "Invalid input (`validation_error`)",
+        },
+        429: {
+            "model": Error,
+            "description": "Daily generation limit reached (`daily_limit_reached`)",
         },
         502: {
             "model": Error,
@@ -65,12 +83,68 @@ router = APIRouter(tags=["recipes"])
 )
 async def generate_recipes(
     payload: GenerateRecipesRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[ApiSettings, Depends(get_api_settings_dep)],
+    recipe_cache: Annotated[RecipeCache, Depends(get_recipe_cache)],
+    daily_limit_store: Annotated[DailyLimitStore, Depends(get_daily_limit_store)],
     generator: Annotated[RecipeGenerator, Depends(get_recipe_generator)],
 ) -> GeneratedRecipes:
+    if settings.sample_mode:
+        try:
+            recipes = await generator.generate_recipes(payload)
+        except AiError as exc:
+            raise map_ai_error(exc) from None
+        return GeneratedRecipes(recipes=recipes)
+
+    redis_unavailable = False
+    if not payload.fresh:
+        try:
+            cached = await asyncio.to_thread(recipe_cache.get, payload, model=settings.gemini_model)
+        except RedisUnavailableError as exc:
+            logger.warning(
+                "Redis unavailable during recipe generation; proceeding without cache or limit "
+                "(%s)",
+                exc.cause_name,
+            )
+            redis_unavailable = True
+            cached = None
+        if cached is not None:
+            return GeneratedRecipes(recipes=cached)
+
+    if not redis_unavailable:
+        try:
+            allowed, _key = await asyncio.to_thread(
+                daily_limit_store.consume,
+                current_user.id,
+                limit=limit_for_user(current_user, settings),
+            )
+        except RedisUnavailableError as exc:
+            logger.warning(
+                "Redis unavailable during recipe generation; proceeding without cache or limit "
+                "(%s)",
+                exc.cause_name,
+            )
+            redis_unavailable = True
+        else:
+            if not allowed:
+                raise daily_limit_error()
+
     try:
         recipes = await generator.generate_recipes(payload)
     except AiError as exc:
         raise map_ai_error(exc) from None
+
+    if not redis_unavailable:
+        try:
+            await asyncio.to_thread(
+                recipe_cache.set, payload, model=settings.gemini_model, recipes=recipes
+            )
+        except RedisUnavailableError as exc:
+            logger.warning(
+                "Redis unavailable while saving recipe cache entry (%s)",
+                exc.cause_name,
+            )
+
     return GeneratedRecipes(recipes=recipes)
 
 
