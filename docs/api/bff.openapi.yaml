@@ -148,7 +148,7 @@ paths:
   /bff/recipes/generate:
     post:
       operationId: bffGenerateRecipes
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Generate recipes without saving them
       requestBody:
@@ -172,7 +172,7 @@ paths:
   /bff/recipes:
     get:
       operationId: bffListRecipes
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: List saved recipes, newest first
       parameters:
@@ -188,7 +188,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     post:
       operationId: bffSaveRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Save a recipe
       requestBody:
@@ -211,7 +211,7 @@ paths:
       - $ref: "#/components/parameters/RecipeId"
     get:
       operationId: bffGetRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Get one saved recipe
       responses:
@@ -225,7 +225,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: bffDeleteRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Delete a saved recipe
       responses:
