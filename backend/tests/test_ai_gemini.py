@@ -37,6 +37,7 @@ from app.ai.interface import (
     AiInvalidResponseError,
     AiTimeoutError,
     AiUnavailableError,
+    InvalidResponseReason,
     MealRecipeRequest,
 )
 from app.ai.prompt import (
@@ -51,6 +52,8 @@ from app.ai.prompt import (
     validate_and_filter_recipes,
     validate_meal_plan,
 )
+from app.api.dependencies import map_ai_error
+from app.domain.jobs import _classify_job_error
 from app.shared.schemas import Diet, GenerateMealPlanRequest, GenerateRecipesRequest, MealType
 
 
@@ -1489,3 +1492,479 @@ def test_gemini_meal_recipe_uses_recipe_timeout_retries_checks_and_safe_logging(
 
     for secret in (secret_key, secret_title, secret_desc, "Lentil Stew"):
         assert secret not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Refusal reason logging and privacy checks (REC-09, AC-REC-06)
+# ---------------------------------------------------------------------------
+
+
+def _run_generator_expecting_invalid(
+    *,
+    interaction: _FakeInteraction,
+    caplog: pytest.LogCaptureFixture,
+    meal_plan_request: GenerateMealPlanRequest | None = None,
+    recipe_request: GenerateRecipesRequest | MealRecipeRequest | None = None,
+    api_key: str = "FAKE-REASON-KEY",
+) -> tuple[AiInvalidResponseError, str]:
+    clock = _FakeClock()
+    fake_client = _FakeClient([interaction, interaction], clock=clock)
+    generator = GeminiRecipeGenerator(
+        api_key=api_key,
+        model="test-model",
+        client_factory=lambda: fake_client,
+        clock=clock,
+        sleep=lambda _s: asyncio.sleep(0),
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="app.ai.gemini"),
+        pytest.raises(AiInvalidResponseError) as exc_info,
+    ):
+        if meal_plan_request is not None:
+            asyncio.run(generator.generate_meal_plan(meal_plan_request))
+        else:
+            assert recipe_request is not None
+            asyncio.run(generator.generate_recipes(recipe_request))
+
+    _assert_unchained_error(exc_info.value)
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.ai.gemini" and r.getMessage().startswith("Gemini call ")
+    ]
+    assert len(lines) == 2
+    assert lines[0] == lines[1]
+    return exc_info.value, lines[0]
+
+
+@pytest.mark.parametrize(
+    ("reason", "interaction", "expected_outcome", "expected_diet"),
+    [
+        (
+            InvalidResponseReason.EMPTY,
+            _FakeInteraction(status="completed", output_text="   "),
+            "outcome=invalid_response",
+            None,
+        ),
+        (
+            InvalidResponseReason.BAD_JSON,
+            _FakeInteraction(status="completed", output_text="{not json"),
+            "outcome=invalid_response",
+            None,
+        ),
+        (
+            InvalidResponseReason.SCHEMA,
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    meals=_valid_plan_meals(override={(1, "breakfast"): {"day": 0}})
+                ),
+            ),
+            "outcome=invalid_response",
+            None,
+        ),
+        (
+            InvalidResponseReason.WRONG_COUNT,
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    meals=[
+                        m
+                        for m in _valid_plan_meals()
+                        if not (m["day"] == 7 and m["meal"] == "dinner")
+                    ]
+                ),
+            ),
+            "outcome=invalid_response",
+            None,
+        ),
+        (
+            InvalidResponseReason.DUPLICATE_SLOT,
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    meals=[
+                        {**m, "meal": "breakfast"}
+                        if (m["day"] == 7 and m["meal"] == "dinner")
+                        else m
+                        for m in _valid_plan_meals()
+                    ]
+                ),
+            ),
+            "outcome=invalid_response",
+            None,
+        ),
+        (
+            InvalidResponseReason.DIETARY,
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    meals=_valid_plan_meals(
+                        override={(4, "dinner"): {"main_ingredients": ["chicken"]}}
+                    )
+                ),
+            ),
+            "outcome=invalid_response",
+            Diet.VEGAN,
+        ),
+        (
+            InvalidResponseReason.CUT_OFF,
+            _FakeInteraction(status="incomplete", output_text=""),
+            "outcome=incomplete:incomplete",
+            None,
+        ),
+        (
+            InvalidResponseReason.NO_VALID_RECIPE,
+            _FakeInteraction(status="completed", output_text=json.dumps({"recipes": []})),
+            "outcome=invalid_response",
+            None,
+        ),
+    ],
+)
+def test_gemini_logs_exact_reason_for_every_invalid_response_reason(
+    reason: InvalidResponseReason,
+    interaction: _FakeInteraction,
+    expected_outcome: str,
+    expected_diet: Diet | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-REC-06, REC-09: each InvalidResponseReason logs reason=<name> and diet when dietary."""
+    if reason == InvalidResponseReason.NO_VALID_RECIPE:
+        exc, line = _run_generator_expecting_invalid(
+            interaction=interaction,
+            recipe_request=GenerateRecipesRequest(
+                ingredients=["lentils"],
+                dietary_preferences=[Diet.VEGAN],
+            ),
+            caplog=caplog,
+        )
+    else:
+        exc, line = _run_generator_expecting_invalid(
+            interaction=interaction,
+            meal_plan_request=GenerateMealPlanRequest(
+                ingredients=["lentils"],
+                dietary_preferences=[Diet.VEGAN],
+            ),
+            caplog=caplog,
+        )
+
+    assert exc.reason == reason
+    assert exc.diet == expected_diet
+    assert expected_outcome in line
+    assert f"reason={reason.value}" in line
+    if expected_diet is not None:
+        assert f"diet={expected_diet.value}" in line
+    else:
+        assert "diet=" not in line
+
+
+def test_gemini_reason_enum_is_fully_covered_and_only_needed_values() -> None:
+    """AC-REC-06, REC-09: every InvalidResponseReason value has an explicit test case."""
+    tested = {
+        InvalidResponseReason.EMPTY,
+        InvalidResponseReason.BAD_JSON,
+        InvalidResponseReason.SCHEMA,
+        InvalidResponseReason.WRONG_COUNT,
+        InvalidResponseReason.DUPLICATE_SLOT,
+        InvalidResponseReason.DIETARY,
+        InvalidResponseReason.CUT_OFF,
+        InvalidResponseReason.NO_VALID_RECIPE,
+    }
+    assert tested == set(InvalidResponseReason)
+
+
+def test_gemini_logs_specific_reason_for_schema_and_dietary_refusals(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-REC-06, REC-09: non-dict JSON, bad meals list, and recipe drop reasons are accurate."""
+    # Meal plan non-dict JSON -> schema
+    exc_non_dict, line_non_dict = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(status="completed", output_text="[]"),
+        meal_plan_request=GenerateMealPlanRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert exc_non_dict.reason == InvalidResponseReason.SCHEMA
+    assert "reason=schema" in line_non_dict
+    assert "diet=" not in line_non_dict
+    caplog.clear()
+
+    # Meal plan meals not a list -> schema
+    exc_bad_meals, line_bad_meals = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=json.dumps({"title": "Week", "meals": "not-a-list"}),
+        ),
+        meal_plan_request=GenerateMealPlanRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert exc_bad_meals.reason == InvalidResponseReason.SCHEMA
+    assert "reason=schema" in line_bad_meals
+    caplog.clear()
+
+    # Recipes all failing schema validation -> schema
+    exc_rec_schema, line_rec_schema = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=json.dumps({"recipes": [{"title": "   "}]}),
+        ),
+        recipe_request=GenerateRecipesRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert exc_rec_schema.reason == InvalidResponseReason.SCHEMA
+    assert "reason=schema" in line_rec_schema
+    assert "diet=" not in line_rec_schema
+    caplog.clear()
+
+    # Recipes all failing dietary check -> dietary + diet=gluten_free
+    exc_rec_diet, line_rec_diet = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=json.dumps(
+                {
+                    "recipes": [
+                        _valid_recipe_dict(
+                            title="Wheat Toast",
+                            ingredients=[{"name": "wheat", "quantity": "1 slice"}],
+                        )
+                    ]
+                }
+            ),
+        ),
+        recipe_request=GenerateRecipesRequest(dietary_preferences=[Diet.GLUTEN_FREE]),
+        caplog=caplog,
+    )
+    assert exc_rec_diet.reason == InvalidResponseReason.DIETARY
+    assert exc_rec_diet.diet == Diet.GLUTEN_FREE
+    assert "reason=dietary diet=gluten_free" in line_rec_diet
+    caplog.clear()
+
+    # Recipes with mixed drop reasons -> no_valid_recipe
+    exc_mixed, line_mixed = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=json.dumps(
+                {
+                    "recipes": [
+                        {"title": "   "},
+                        _valid_recipe_dict(
+                            title="Chicken",
+                            ingredients=[{"name": "chicken", "quantity": "1"}],
+                        ),
+                    ]
+                }
+            ),
+        ),
+        recipe_request=GenerateRecipesRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert exc_mixed.reason == InvalidResponseReason.NO_VALID_RECIPE
+    assert exc_mixed.diet is None
+    assert "reason=no_valid_recipe" in line_mixed
+    assert "diet=" not in line_mixed
+    caplog.clear()
+
+    # Recipes all failing servings check -> no_valid_recipe
+    exc_servings, line_servings = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=json.dumps({"recipes": [_valid_recipe_dict(servings=4)]}),
+        ),
+        recipe_request=GenerateRecipesRequest(
+            ingredients=["lentils"],
+            dietary_preferences=[Diet.VEGAN],
+            servings=2,
+        ),
+        caplog=caplog,
+    )
+    assert exc_servings.reason == InvalidResponseReason.NO_VALID_RECIPE
+    assert exc_servings.diet is None
+    assert "reason=no_valid_recipe" in line_servings
+    assert "diet=" not in line_servings
+
+
+def test_partial_recipe_drop_succeeds_without_reason_in_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-REC-06, REC-05, REC-09: partial drop returns good recipes and logs outcome=ok only."""
+    fake_client = _FakeClient(
+        [
+            _make_interaction(
+                [
+                    _valid_recipe_dict(
+                        title="Chicken Curry",
+                        ingredients=[{"name": "chicken breast", "quantity": "200 g"}],
+                    ),
+                    _valid_recipe_dict(
+                        title="Lentil Stew",
+                        ingredients=[{"name": "green lentils", "quantity": "1 cup"}],
+                    ),
+                ]
+            )
+        ]
+    )
+    generator = GeminiRecipeGenerator(
+        api_key="FAKE-PARTIAL-KEY",
+        model="test-model",
+        client_factory=lambda: fake_client,
+    )
+    with caplog.at_level(logging.INFO, logger="app.ai.gemini"):
+        recipes = asyncio.run(
+            generator.generate_recipes(
+                GenerateRecipesRequest(
+                    ingredients=["lentils"],
+                    dietary_preferences=[Diet.VEGAN],
+                )
+            )
+        )
+
+    assert [r.title for r in recipes] == ["Lentil Stew"]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.ai.gemini" and r.getMessage().startswith("Gemini call ")
+    ]
+    assert len(lines) == 1
+    assert "outcome=ok" in lines[0]
+    assert "reason=" not in lines[0]
+    assert "diet=" not in lines[0]
+
+
+def test_refusal_logging_never_leaks_unique_markers_or_exc_info(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-REC-06, REC-09: unique markers in ingredient, title, description, prompt never log."""
+    marker_key = "MARKER-KEY-7A9C1E"
+    marker_ing = "MARKER-ING-3B8D2F"
+    marker_title = "MARKER-TITLE-5E4A6C"
+    marker_desc = "MARKER-DESC-9F2B4D"
+    marker_prompt = "MARKER-PROMPT-1C7E8A"
+    all_markers = (marker_key, marker_ing, marker_title, marker_desc, marker_prompt, "chicken")
+    formatter = logging.Formatter()
+
+    cases: list[
+        tuple[str, _FakeInteraction, GenerateMealPlanRequest | None, MealRecipeRequest | None]
+    ] = [
+        (
+            "reason=dietary diet=vegan",
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    title=marker_title,
+                    meals=_valid_plan_meals(
+                        override={
+                            (2, "lunch"): {
+                                "title": marker_title,
+                                "description": marker_desc,
+                                "main_ingredients": [f"{marker_ing} chicken"],
+                            }
+                        }
+                    ),
+                ),
+            ),
+            GenerateMealPlanRequest(
+                ingredients=[marker_prompt],
+                dietary_preferences=[Diet.VEGAN],
+            ),
+            None,
+        ),
+        (
+            "reason=schema",
+            _FakeInteraction(
+                status="completed",
+                output_text=_valid_plan_payload(
+                    title=f"{marker_title}\x00",
+                    meals=_valid_plan_meals(
+                        override={
+                            (1, "breakfast"): {
+                                "description": marker_desc,
+                                "main_ingredients": [marker_ing],
+                            }
+                        }
+                    ),
+                ),
+            ),
+            GenerateMealPlanRequest(
+                ingredients=[marker_prompt],
+                dietary_preferences=[Diet.VEGAN],
+            ),
+            None,
+        ),
+        (
+            "reason=dietary diet=vegan",
+            _FakeInteraction(
+                status="completed",
+                output_text=json.dumps(
+                    {
+                        "recipes": [
+                            _valid_recipe_dict(
+                                title=marker_title,
+                                ingredients=[{"name": f"{marker_ing} chicken", "quantity": "1"}],
+                            )
+                        ]
+                    }
+                ),
+            ),
+            None,
+            MealRecipeRequest(
+                title=f"{marker_prompt} {marker_title}",
+                description=marker_desc,
+                dietary_preferences=[Diet.VEGAN],
+                servings=2,
+            ),
+        ),
+    ]
+
+    for expected_fragment, interaction, plan_req, meal_rec_req in cases:
+        caplog.clear()
+        fake_client = _FakeClient([interaction, interaction])
+        generator = GeminiRecipeGenerator(
+            api_key=marker_key,
+            model="test-model",
+            client_factory=lambda client=fake_client: client,  # type: ignore[misc]
+            sleep=lambda _s: asyncio.sleep(0),
+        )
+        with (
+            caplog.at_level(logging.DEBUG),
+            pytest.raises(AiInvalidResponseError) as exc_info,
+        ):
+            if plan_req is not None:
+                asyncio.run(generator.generate_meal_plan(plan_req))
+            else:
+                assert meal_rec_req is not None
+                asyncio.run(generator.generate_recipes(meal_rec_req))
+
+        _assert_unchained_error(exc_info.value)
+        assert caplog.records
+        call_lines = [
+            r.getMessage() for r in caplog.records if r.getMessage().startswith("Gemini call ")
+        ]
+        assert len(call_lines) == 2
+        assert expected_fragment in call_lines[0]
+        for record in caplog.records:
+            assert record.exc_info is None
+            formatted = formatter.format(record)
+            for marker in all_markers:
+                assert marker not in record.getMessage()
+                assert marker not in formatted
+        for marker in all_markers:
+            assert marker not in str(exc_info.value)
+
+
+def test_refusal_reason_is_never_exposed_in_api_or_job_error() -> None:
+    """AC-REC-06, REC-09: API and job errors keep their fixed message without reason or diet."""
+    exc = AiInvalidResponseError(
+        "Unusable.",
+        reason=InvalidResponseReason.DIETARY,
+        diet=Diet.VEGAN,
+    )
+    app_error = map_ai_error(exc)
+    job_error = _classify_job_error(exc)
+
+    assert app_error.status_code == 502
+    assert app_error.code == "ai_invalid_response"
+    assert app_error.fields == []
+    assert job_error.code == "ai_invalid_response"
+    assert job_error.fields == []
+    for text_value in (app_error.message, job_error.message):
+        for forbidden in ("reason", "dietary", "vegan"):
+            assert forbidden not in text_value.lower()

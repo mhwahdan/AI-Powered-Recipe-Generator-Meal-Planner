@@ -28,6 +28,7 @@ from app.ai.interface import (
     AiTimeoutError,
     AiUnavailableError,
     GeneratedMealPlan,
+    InvalidResponseReason,
     MealRecipeRequest,
 )
 from app.ai.prompt import (
@@ -42,7 +43,7 @@ from app.ai.prompt import (
     validate_and_filter_recipes,
     validate_meal_plan,
 )
-from app.shared.schemas import GenerateMealPlanRequest, GenerateRecipesRequest, RecipeContent
+from app.shared.schemas import Diet, GenerateMealPlanRequest, GenerateRecipesRequest, RecipeContent
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,8 @@ class _ErrorDecision:
     retry_kind: str | None = None
     settings_error_status: int | None = None
     unexpected_error_type: str | None = None
+    reason: InvalidResponseReason | None = None
+    diet: Diet | None = None
 
 
 @dataclass(frozen=True)
@@ -94,19 +97,55 @@ def _extract_tokens(interaction: Any) -> _Tokens:
     )
 
 
-def _log_attempt(*, model: str, duration_ms: int, tokens: _Tokens, outcome: str) -> None:
+def _log_attempt(
+    *,
+    model: str,
+    duration_ms: int,
+    tokens: _Tokens,
+    outcome: str,
+    reason: InvalidResponseReason | None = None,
+    diet: Diet | None = None,
+) -> None:
     input_tokens, output_tokens, thought_tokens, total_tokens = tokens
-    logger.info(
-        "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
-        "thought_tokens=%s total_tokens=%s outcome=%s",
-        model,
-        duration_ms,
-        input_tokens,
-        output_tokens,
-        thought_tokens,
-        total_tokens,
-        outcome,
-    )
+    if reason is not None and diet is not None:
+        logger.info(
+            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
+            "thought_tokens=%s total_tokens=%s outcome=%s reason=%s diet=%s",
+            model,
+            duration_ms,
+            input_tokens,
+            output_tokens,
+            thought_tokens,
+            total_tokens,
+            outcome,
+            reason.value,
+            diet.value,
+        )
+    elif reason is not None:
+        logger.info(
+            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
+            "thought_tokens=%s total_tokens=%s outcome=%s reason=%s",
+            model,
+            duration_ms,
+            input_tokens,
+            output_tokens,
+            thought_tokens,
+            total_tokens,
+            outcome,
+            reason.value,
+        )
+    else:
+        logger.info(
+            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
+            "thought_tokens=%s total_tokens=%s outcome=%s",
+            model,
+            duration_ms,
+            input_tokens,
+            output_tokens,
+            thought_tokens,
+            total_tokens,
+            outcome,
+        )
 
 
 def _classify_sdk_error(exc: Exception, *, time_left: float) -> _ErrorDecision:
@@ -259,18 +298,28 @@ class GeminiRecipeGenerator:
             if status != "completed":
                 decision = _ErrorDecision(
                     f"incomplete:{status}",
-                    AiInvalidResponseError("Gemini answer was incomplete."),
+                    AiInvalidResponseError(
+                        "Gemini answer was incomplete.",
+                        reason=InvalidResponseReason.CUT_OFF,
+                    ),
                     retry_kind="invalid",
+                    reason=InvalidResponseReason.CUT_OFF,
                 )
             else:
                 output_text = getattr(interaction, "output_text", None) or ""
                 try:
                     value = parse_answer(output_text)
-                except AiInvalidResponseError:
+                except AiInvalidResponseError as exc:
                     decision = _ErrorDecision(
                         "invalid_response",
-                        AiInvalidResponseError("Gemini answer was unusable."),
+                        AiInvalidResponseError(
+                            "Gemini answer was unusable.",
+                            reason=exc.reason,
+                            diet=exc.diet,
+                        ),
                         retry_kind="invalid",
+                        reason=exc.reason,
+                        diet=exc.diet,
                     )
         except Exception as exc:
             decision = _classify_sdk_error(exc, time_left=deadline - self._clock())
@@ -281,6 +330,8 @@ class GeminiRecipeGenerator:
             duration_ms=duration_ms,
             tokens=tokens,
             outcome="ok" if decision is None else decision.outcome,
+            reason=None if decision is None else decision.reason,
+            diet=None if decision is None else decision.diet,
         )
         if decision is not None and decision.settings_error_status is not None:
             logger.error(

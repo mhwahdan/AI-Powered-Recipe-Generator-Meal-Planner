@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Annotated, Protocol
 
 from pydantic import BaseModel, BeforeValidator, Field
@@ -23,8 +24,30 @@ class AiUnavailableError(AiError):
     """Raised when the AI service is unreachable, rate-limited, or misconfigured."""
 
 
+class InvalidResponseReason(StrEnum):
+    EMPTY = "empty"
+    BAD_JSON = "bad_json"
+    SCHEMA = "schema"
+    WRONG_COUNT = "wrong_count"
+    DUPLICATE_SLOT = "duplicate_slot"
+    DIETARY = "dietary"
+    CUT_OFF = "cut_off"
+    NO_VALID_RECIPE = "no_valid_recipe"
+
+
 class AiInvalidResponseError(AiError):
     """Raised when the AI service returns an unusable or incomplete answer."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: InvalidResponseReason | None = None,
+        diet: Diet | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.diet = diet
 
 
 class AiTimeoutError(AiError):

@@ -121,18 +121,31 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     return False
 
 
+def first_violated_diet(
+    ingredient_names: Sequence[str],
+    diets: Sequence[Diet],
+) -> Diet | None:
+    """Return the first requested diet violated by any ingredient name, or None."""
+    for diet in diets:
+        for name in ingredient_names:
+            if ingredient_violates_diet(name, diet):
+                return diet
+    return None
+
+
+def first_violated_recipe_diet(recipe: RecipeContent, diets: Sequence[Diet]) -> Diet | None:
+    """Return the first requested diet violated by a recipe's ingredient names, or None."""
+    return first_violated_diet([ing.name for ing in recipe.ingredients], diets)
+
+
 def ingredients_pass_dietary_check(
     ingredient_names: Sequence[str],
     diets: Sequence[Diet],
 ) -> bool:
     """Check ingredient names against all requested dietary preferences (REC-04, PLAN-10)."""
-    for diet in diets:
-        for name in ingredient_names:
-            if ingredient_violates_diet(name, diet):
-                return False
-    return True
+    return first_violated_diet(ingredient_names, diets) is None
 
 
 def recipe_passes_dietary_check(recipe: RecipeContent, diets: Sequence[Diet]) -> bool:
     """Check only ingredient names against all requested dietary preferences (REC-04)."""
-    return ingredients_pass_dietary_check([ing.name for ing in recipe.ingredients], diets)
+    return first_violated_recipe_diet(recipe, diets) is None
