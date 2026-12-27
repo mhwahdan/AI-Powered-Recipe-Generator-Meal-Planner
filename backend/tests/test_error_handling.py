@@ -437,3 +437,69 @@ def test_validation_error_uses_friendly_messages_for_pydantic_types(
     _assert_error_shape(invalid_json_body, code="validation_error")
     assert invalid_json_body["message"] == "Some fields need your attention."
     assert all(entry["message"] == "Invalid value." for entry in invalid_json_body["fields"])
+
+
+@pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
+def test_invalid_utf8_json_body_returns_422_validation_error(
+    name: str,
+    prefix: str,
+    factory: Callable[[], FastAPI],
+) -> None:
+    """GEN-04, SET-14: non-UTF-8 JSON request bodies return 422 validation_error."""
+    app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
+
+    @app.post(f"{prefix}/__test-utf8-body")
+    def validate(payload: _ValidationPayload) -> dict[str, int]:
+        return {"count": payload.item.count}
+
+    client = TestClient(app)
+
+    for payload in (
+        b"\xff",
+        b'{"password": "\x80", "item": {"count": 1}}',
+        b"\xfe\xff\x00",
+    ):
+        response = client.post(
+            f"{prefix}/__test-utf8-body",
+            content=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422, (name, payload)
+        body = response.json()
+        _assert_error_shape(body, code="validation_error")
+        assert body["message"] == "Some fields need your attention."
+        assert body["fields"] == [{"field": "body", "message": "Invalid value."}]
+
+
+@pytest.mark.parametrize(("name", "prefix", "factory"), APPS)
+def test_other_http_400_stays_400(
+    name: str,
+    prefix: str,
+    factory: Callable[[], FastAPI],
+) -> None:
+    """GEN-04, SET-14: HTTP 400 errors unrelated to UTF-8 decoding remain 400."""
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    app = factory()
+    if name == "api":
+        app.dependency_overrides[require_access_token] = lambda: None
+    else:
+        app.dependency_overrides[require_session] = lambda: None
+
+    @app.get(f"{prefix}/__test-http-400")
+    def bad_request() -> dict[str, str]:
+        raise StarletteHTTPException(status_code=400, detail="Bad request.")
+
+    client = TestClient(app)
+
+    response = client.get(f"{prefix}/__test-http-400")
+
+    assert response.status_code == 400, name
+    body = response.json()
+    _assert_error_shape(body, code="validation_error")
+    assert body["message"] == "Invalid request."
+    assert body["fields"] == []

@@ -103,6 +103,14 @@ async def _handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
 
 async def _handle_http_exception(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
+    if exc.status_code == 400 and isinstance(exc.__cause__, UnicodeDecodeError):
+        return build_error_response(
+            status_code=422,
+            code="validation_error",
+            message="Some fields need your attention.",
+            fields=[FieldError(field="body", message="Invalid value.")],
+            headers=exc.headers,
+        )
     code, message = _map_http_status(exc.status_code)
     return build_error_response(
         status_code=exc.status_code,
