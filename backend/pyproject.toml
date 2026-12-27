@@ -81,6 +81,42 @@ source_modules = [
 ]
 forbidden_modules = ["google"]
 
+[[tool.importlinter.contracts]]
+name = "Database layer has no web, domain or AI imports"
+type = "forbidden"
+source_modules = ["app.db"]
+forbidden_modules = [
+    "app.api",
+    "app.bff",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.ai",
+    "fastapi",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain layer has no web or entry-point imports"
+type = "forbidden"
+source_modules = ["app.domain"]
+forbidden_modules = [
+    "app.api",
+    "app.bff",
+    "app.worker",
+    "app.setup",
+    "fastapi",
+]
+
+[[tool.importlinter.contracts]]
+name = "API routes use domain rather than DB models or queries"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["app.api.routes"]
+forbidden_modules = [
+    "app.db.models",
+    "app.db.recipes",
+]
+
 [dependency-groups]
 dev = [
     "import-linter>=2.18",
