@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.168.5",
     "google-genai>=3.12.0",
     "httpx2>=2.18.2",
+    "mcp>=2.4.1",
     "psycopg[binary]>=3.3.11",
     "pyjwt[crypto]>=2.10.0",
     "redis>=8.2.1",
@@ -47,11 +48,40 @@ source_modules = ["app.bff"]
 forbidden_modules = [
     "app.api",
     "app.worker",
+    "app.recipe_tools",
     "app.setup",
     "app.domain",
     "app.db",
     "app.ai",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Recipe tools import only app.shared from this codebase"
+type = "forbidden"
+source_modules = ["app.recipe_tools"]
+forbidden_modules = [
+    "app.api",
+    "app.bff",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.db",
+    "app.ai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Nothing imports the recipe tools: they are called over MCP"
+type = "forbidden"
+source_modules = [
+    "app.api",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.db",
+    "app.ai",
+    "app.shared",
+]
+forbidden_modules = ["app.recipe_tools"]
 
 [[tool.importlinter.contracts]]
 name = "Shared has no database, Gemini or business code"
@@ -79,6 +109,7 @@ source_modules = [
     "app.domain",
     "app.db",
     "app.shared",
+    "app.recipe_tools",
 ]
 forbidden_modules = ["google"]
 
