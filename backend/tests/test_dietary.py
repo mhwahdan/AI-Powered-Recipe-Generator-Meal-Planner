@@ -419,3 +419,38 @@ def test_dietary_check_refuses_non_plain_word_food_before_bracket_note(
 def test_dietary_check_keeps_plain_word_vegan_names_accepted(ingredient: str) -> None:
     """REC-04: plain-word foods with safe bracket notes or prefixes stay accepted for vegan."""
     assert ingredient_violates_diet(ingredient, Diet.VEGAN) is False
+
+
+@pytest.mark.parametrize(
+    "ingredient",
+    [
+        "(vegan) butter",
+        'vegan "cheese"',
+        "vegan \u201cchicken\u201d strips",
+        "vegan \u2018butter\u2019",
+        "non\u2011dairy milk",
+        "plant\u2013based milk",
+        "vegan (unsalted) butter",
+        "unsweetened (dairy-free) yogurt",
+    ],
+)
+def test_dietary_check_keeps_main_prefix_handling_accepted_for_vegan(ingredient: str) -> None:
+    """REC-04: quotes, brackets, and hyphens act as spaces for safe prefixes outside notes."""
+    assert ingredient_violates_diet(ingredient, Diet.VEGAN) is False
+
+
+@pytest.mark.parametrize(
+    "ingredient",
+    [
+        "rice (vegan), cheddar cheese",
+        "vegan butter; chicken",
+        "vegan butter + chicken",
+        "vegan butter | chicken",
+        "vegan butter / chicken",
+        "vegan butter & chicken",
+        "vegan butter\nchicken",
+    ],
+)
+def test_dietary_check_refuses_foods_across_separators_for_vegan(ingredient: str) -> None:
+    """REC-04: , ; / & + | and line breaks keep separating foods for prefixes and notes."""
+    assert ingredient_violates_diet(ingredient, Diet.VEGAN) is True

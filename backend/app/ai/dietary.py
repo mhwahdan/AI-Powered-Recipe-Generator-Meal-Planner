@@ -12,10 +12,10 @@ from app.ai.dietary_words import (
 from app.shared.schemas import Diet, RecipeContent
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_FOOD_SPLIT_RE = re.compile(r"[,;/&+|\r\n]+")
 _WORD_PART = r"[a-z0-9]+(?:['’][a-z0-9]*)*"
 _PLAIN_WORD = rf"{_WORD_PART}(?:-{_WORD_PART})*"
 _PLAIN_FOOD_RE = re.compile(rf"^{_PLAIN_WORD}(?: +{_PLAIN_WORD})*$", re.IGNORECASE)
-_PLAIN_FOOD_CHUNK_RE = re.compile(rf"{_PLAIN_WORD}(?: +{_PLAIN_WORD})*", re.IGNORECASE)
 _TRAILING_BRACKET_RE = re.compile(r"^ *(.+?) *\(([^()]+)\) *$")
 
 
@@ -121,24 +121,24 @@ def _bracket_note_words(note: str, diet: Diet) -> tuple[str, ...] | None:
     return None
 
 
-def _mask_trailing_bracket(folded_name: str, diet: Diet) -> list[str | None] | None:
-    """Protect one plain-word food followed by a safe bracket note, or return None."""
-    match = _TRAILING_BRACKET_RE.fullmatch(folded_name)
-    if match is None:
-        return None
-    food_text, note_text = match.group(1), match.group(2)
-    if _PLAIN_FOOD_RE.fullmatch(food_text) is None:
-        return None
-    neutralized = _bracket_note_words(note_text, diet)
-    if neutralized is None:
-        return None
-    tokens = normalize_tokens(food_text)
-    if any(token in SAFE_PREFIX_STOP_WORDS for token in tokens):
-        return None
-    masked: list[str | None] = list(tokens)
+def _mask_part(folded_part: str, diet: Diet) -> list[str | None]:
+    """Mask safe phrases, prefixes, and a trailing safe bracket note for one food part."""
+    match = _TRAILING_BRACKET_RE.fullmatch(folded_part)
+    if match is not None:
+        food_text, note_text = match.group(1), match.group(2)
+        neutralized = _bracket_note_words(note_text, diet)
+        if neutralized is not None and _PLAIN_FOOD_RE.fullmatch(food_text) is not None:
+            tokens = normalize_tokens(food_text)
+            if not any(token in SAFE_PREFIX_STOP_WORDS for token in tokens):
+                masked: list[str | None] = list(tokens)
+                _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
+                _mask_safe_prefixes(masked, diet)
+                _mask_phrases(masked, neutralized)
+                return masked
+
+    masked = list(normalize_tokens(folded_part))
     _mask_phrases(masked, SAFE_PHRASES.get(diet, ()))
     _mask_safe_prefixes(masked, diet)
-    _mask_phrases(masked, neutralized)
     return masked
 
 
@@ -148,15 +148,9 @@ def ingredient_violates_diet(ingredient_name: str, diet: Diet) -> bool:
     if not forbidden:
         return False
 
-    folded = _fold_ascii(ingredient_name)
-    masked = _mask_trailing_bracket(folded, diet)
-    if masked is None:
-        masked = []
-        for chunk in _PLAIN_FOOD_CHUNK_RE.findall(folded):
-            chunk_tokens: list[str | None] = list(normalize_tokens(chunk))
-            _mask_phrases(chunk_tokens, SAFE_PHRASES.get(diet, ()))
-            _mask_safe_prefixes(chunk_tokens, diet)
-            masked.extend(chunk_tokens)
+    masked: list[str | None] = []
+    for part in _FOOD_SPLIT_RE.split(_fold_ascii(ingredient_name)):
+        masked.extend(_mask_part(part, diet))
     if not any(token is not None for token in masked):
         return False
 
