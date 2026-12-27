@@ -25,6 +25,8 @@ BFF_ENV_VARS: tuple[str, ...] = (
     "DEMO_PASSWORD",
 )
 
+RECIPE_TOOLS_ENV_VARS: tuple[str, ...] = ("MEALDB_API_KEY",)
+
 
 def clear_core_api_env() -> None:
     """Remove core API environment variables so tests ignore host shell settings."""
@@ -38,5 +40,12 @@ def clear_bff_env() -> None:
         os.environ.pop(name, None)
 
 
+def clear_recipe_tools_env() -> None:
+    """Remove recipe-tools environment variables so tests ignore host shell settings."""
+    for name in RECIPE_TOOLS_ENV_VARS:
+        os.environ.pop(name, None)
+
+
 clear_core_api_env()
 clear_bff_env()
+clear_recipe_tools_env()

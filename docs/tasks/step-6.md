@@ -4,7 +4,7 @@ These tasks split `docs/specs/06-recipe-search.md`. The rules in "How to use thi
 
 ## Progress
 
-- [ ] 6.01 The MCP server
+- [x] 6.01 The MCP server
 - [ ] 6.02 Inspiration in recipes
 
 ---
