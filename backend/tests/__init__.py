@@ -9,6 +9,7 @@ CORE_API_ENV_VARS: tuple[str, ...] = (
     "APP_DB_PASSWORD",
     "DB_CONNECT_TIMEOUT",
     "GEMINI_API_KEY",
+    "GEMINI_MODEL",
 )
 
 BFF_ENV_VARS: tuple[str, ...] = (

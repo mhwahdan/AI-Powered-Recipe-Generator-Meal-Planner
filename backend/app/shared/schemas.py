@@ -1,7 +1,16 @@
-from typing import Literal
+from enum import StrEnum
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    model_validator,
+)
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 
 class Health(BaseModel):
@@ -11,3 +20,82 @@ class Health(BaseModel):
 class User(BaseModel):
     id: UUID
     email: str
+
+
+class Diet(StrEnum):
+    VEGETARIAN = "vegetarian"
+    VEGAN = "vegan"
+    PESCATARIAN = "pescatarian"
+    GLUTEN_FREE = "gluten_free"
+    DAIRY_FREE = "dairy_free"
+    NUT_FREE = "nut_free"
+    HALAL = "halal"
+    KOSHER = "kosher"
+    LOW_CARB = "low_carb"
+
+
+def _clean_text(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    if "\x00" in value:
+        raise ValueError("Text must not contain null characters.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("Text must be valid UTF-8.") from None
+    return value.strip()
+
+
+def _dedupe_diets(value: list[Diet]) -> list[Diet]:
+    return list(dict.fromkeys(value))
+
+
+class Ingredient(BaseModel):
+    name: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=100)]
+    quantity: Annotated[str, BeforeValidator(_clean_text), Field(max_length=60)] | None
+
+
+class RecipeContent(BaseModel):
+    title: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=200)]
+    instructions: Annotated[
+        str,
+        BeforeValidator(_clean_text),
+        Field(min_length=1, max_length=10000),
+    ]
+    ingredients: Annotated[list[Ingredient], Field(min_length=1, max_length=50)]
+    dietary_tags: Annotated[list[Diet], AfterValidator(_dedupe_diets)]
+    servings: Annotated[int, Field(strict=True, ge=1, le=12)]
+    total_minutes: Annotated[int, Field(strict=True, ge=1, le=10080)] | None
+
+
+class GenerateRecipesRequest(BaseModel):
+    ingredients: list[
+        Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=60)]
+    ] = Field(default_factory=list, max_length=30)
+    dietary_preferences: Annotated[list[Diet], AfterValidator(_dedupe_diets)] = Field(
+        default_factory=list
+    )
+    servings: Annotated[int, Field(strict=True, ge=1, le=12)] = 2
+    count: Annotated[int, Field(strict=True, ge=1, le=3)] = 3
+
+    @model_validator(mode="after")
+    def _require_ingredients_or_preferences(self) -> "GenerateRecipesRequest":
+        if not self.ingredients and not self.dietary_preferences:
+            raise ValidationError.from_exception_data(
+                title=type(self).__name__,
+                line_errors=[
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "value_error",
+                            "Add at least one ingredient or dietary preference.",
+                        ),
+                        loc=("ingredients",),
+                        input=self.ingredients,
+                    )
+                ],
+            )
+        return self
+
+
+class GeneratedRecipes(BaseModel):
+    recipes: list[RecipeContent]

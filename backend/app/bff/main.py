@@ -18,6 +18,7 @@ from app.shared.errors import (
     build_error_response,
     register_error_handlers,
 )
+from app.shared.logging import configure_app_logging
 
 logger = logging.getLogger(__name__)
 
@@ -107,4 +108,5 @@ def create_app(*, settings: BffSettings | None = None) -> FastAPI:
     return app
 
 
+configure_app_logging()
 app = create_app()
