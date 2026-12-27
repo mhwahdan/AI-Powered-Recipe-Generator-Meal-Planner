@@ -1215,3 +1215,72 @@ def test_delete_recipe_other_integrity_error_is_not_recipe_in_use(
             domain_delete_recipe(session, user_id=uuid.uuid4(), recipe_id=uuid.uuid4())
     finally:
         session.close()
+
+
+def test_get_meal_plan_concurrent_delete_after_read_never_500(
+    db_engine: Engine,
+    test_database_url: URL,
+) -> None:
+    """PLAN-13: deleting a meal plan after the first SELECT never yields 500."""
+    key = _TestKey()
+    user_id = uuid.uuid4()
+    scrambled = [
+        (day, meal) for day in range(7, 0, -1) for meal in ("dinner", "breakfast", "lunch")
+    ]
+    plan_id, _ = _insert_raw_plan(
+        db_engine,
+        user_id=user_id,
+        title="Race Plan",
+        entry_insert_order=scrambled,
+    )
+    fired = False
+
+    def _delete_after_first_select(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _parameters: Any,
+        _context: Any,
+        _executemany: Any,
+    ) -> None:
+        nonlocal fired
+        stmt_lower = statement.lower()
+        if (
+            fired
+            or not stmt_lower.lstrip().startswith("select")
+            or "app.meal_plans" not in stmt_lower
+        ):
+            return
+        fired = True
+        other_engine = create_db_engine(database_url=test_database_url)
+        try:
+            with other_engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM app.meal_plans WHERE id = :id"),
+                    {"id": plan_id},
+                )
+        finally:
+            other_engine.dispose()
+
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(
+            settings=_make_settings(jwks.url, test_database_url),
+            db_engine=db_engine,
+        )
+        event.listen(db_engine, "after_cursor_execute", _delete_after_first_select)
+        try:
+            with TestClient(app, raise_server_exceptions=False) as client:
+                resp = client.get(
+                    f"/api/meal-plans/{plan_id}",
+                    headers=key.bearer_header(user_id),
+                )
+        finally:
+            event.remove(db_engine, "after_cursor_execute", _delete_after_first_select)
+
+    assert fired is True
+    assert resp.status_code in (200, 404)
+    if resp.status_code == 200:
+        plan = resp.json()
+        assert plan["id"] == str(plan_id)
+        slots = [(entry["day"], entry["meal"]) for entry in plan["entries"]]
+        assert slots == _expected_slot_order()

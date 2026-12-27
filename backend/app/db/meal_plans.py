@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.db.models import MealPlanEntryModel, MealPlanModel
 from app.db.pagination import paginate_query
@@ -51,12 +51,14 @@ def get_meal_plan_by_id(
     plan_id: UUID,
 ) -> MealPlanModel | None:
     """Fetch one meal plan owned by user_id with its entries sorted by day and meal."""
+    # Load plan and entries in one statement so a concurrent delete between two
+    # READ COMMITTED snapshots cannot return a plan with missing entries.
     stmt = (
         select(MealPlanModel)
-        .options(selectinload(MealPlanModel.entries))
+        .options(joinedload(MealPlanModel.entries))
         .where(MealPlanModel.id == plan_id, MealPlanModel.user_id == user_id)
     )
-    return session.execute(stmt).scalar_one_or_none()
+    return session.execute(stmt).unique().scalar_one_or_none()
 
 
 def delete_meal_plan_by_id(

@@ -15,5 +15,5 @@ def paginate_query[T](
     offset = (page - 1) * page_size
     if total == 0 or offset >= total:
         return [], total
-    rows = list(session.execute(rows_stmt.limit(page_size).offset(offset)).scalars().all())
+    rows = list(session.execute(rows_stmt.limit(page_size).offset(offset)).unique().scalars().all())
     return rows, total
