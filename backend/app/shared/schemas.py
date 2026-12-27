@@ -60,6 +60,15 @@ def _clean_text(value: object) -> object:
     return value.strip()
 
 
+def _clean_optional_comment(value: object) -> object:
+    if value is None:
+        return None
+    cleaned = _clean_text(value)
+    if isinstance(cleaned, str) and cleaned == "":
+        return None
+    return cleaned
+
+
 def _dedupe_diets(value: list[Diet]) -> list[Diet]:
     return list(dict.fromkeys(value))
 
@@ -113,6 +122,14 @@ class GenerateRecipesRequest(BaseModel):
 
 class GeneratedRecipes(BaseModel):
     recipes: list[RecipeContent]
+
+
+class RatingInput(BaseModel):
+    stars: Annotated[int, Field(strict=True, ge=1, le=5)]
+    comment: Annotated[
+        Annotated[str, Field(max_length=1000)] | None,
+        BeforeValidator(_clean_optional_comment),
+    ] = None
 
 
 class Rating(BaseModel):
@@ -214,3 +231,24 @@ class MealPlan(MealPlanSummary):
 
 class MealPlanPage(Page[MealPlanSummary]):
     pass
+
+
+class NameCount(BaseModel):
+    name: str
+    count: int
+
+
+class RatedRecipe(BaseModel):
+    id: UUID
+    title: str
+    stars: int
+
+
+class Stats(BaseModel):
+    total_recipes: int
+    total_meal_plans: int
+    recipes_last_7_days: int
+    top_ingredients: Annotated[list[NameCount], Field(max_length=5)]
+    by_diet: list[NameCount]
+    average_rating: float | None
+    highest_rated: Annotated[list[RatedRecipe], Field(max_length=5)]

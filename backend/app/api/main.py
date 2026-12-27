@@ -17,7 +17,13 @@ from app.api.auth import (
     require_access_token,
 )
 from app.api.queue import JobQueue, RqJobQueue
-from app.api.routes import jobs_router, meal_plans_router, recipes_router, system_router
+from app.api.routes import (
+    jobs_router,
+    meal_plans_router,
+    recipes_router,
+    stats_router,
+    system_router,
+)
 from app.api.settings import ApiSettings, get_api_settings
 from app.db.health import DatabaseHealthProbe
 from app.db.session import DatabaseRuntime
@@ -134,6 +140,7 @@ def create_app(
     app.include_router(recipes_router)
     app.include_router(jobs_router)
     app.include_router(meal_plans_router)
+    app.include_router(stats_router)
     return app
 
 

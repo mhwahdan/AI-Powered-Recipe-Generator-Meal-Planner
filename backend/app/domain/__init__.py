@@ -23,17 +23,22 @@ from app.domain.meal_plans import (
     unlink_entry_recipe,
 )
 from app.domain.recipes import (
+    RATING_RECIPE_FK,
     RecipeInUseError,
     RecipeNotFoundError,
     delete_recipe,
     get_recipe,
     list_recipes,
+    rate_recipe,
+    remove_rating,
     save_recipe,
 )
+from app.domain.stats import get_stats
 
 __all__ = [
     "MEAL_PLAN_JOB_FUNC",
     "MEAL_PLAN_QUEUE_NAME",
+    "RATING_RECIPE_FK",
     "RQ_FAILURE_TTL_SECONDS",
     "RQ_JOB_TIMEOUT_SECONDS",
     "RQ_RESULT_TTL_SECONDS",
@@ -52,9 +57,12 @@ __all__ = [
     "get_job",
     "get_meal_plan",
     "get_recipe",
+    "get_stats",
     "list_meal_plans",
     "list_recipes",
     "mark_job_failed_safely",
+    "rate_recipe",
+    "remove_rating",
     "save_recipe",
     "start_meal_plan_job",
     "unlink_entry_recipe",

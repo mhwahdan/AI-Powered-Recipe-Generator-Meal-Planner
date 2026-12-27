@@ -4,7 +4,7 @@ These tasks split `docs/specs/04-ratings-and-stats.md`. The rules in "How to use
 
 ## Progress
 
-- [ ] 4.01 Ratings and stats in the core API
+- [x] 4.01 Ratings and stats in the core API
 - [ ] 4.02 Ratings and stats in the BFF and pages
 
 ---
