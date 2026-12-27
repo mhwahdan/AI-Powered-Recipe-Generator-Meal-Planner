@@ -1053,9 +1053,9 @@ def test_inspired_by_migration_up_and_down_with_existing_recipes(
         assert _get_current_revision(engine) == "0004_ratings_table"
         with engine.connect() as connection:
             titles = list(
-                connection.execute(
-                    text("SELECT title FROM app.recipes ORDER BY title")
-                ).scalars().all()
+                connection.execute(text("SELECT title FROM app.recipes ORDER BY title"))
+                .scalars()
+                .all()
             )
             has_col = connection.execute(
                 text(
@@ -1076,9 +1076,9 @@ def test_inspired_by_migration_up_and_down_with_existing_recipes(
         assert _get_current_revision(engine) == "0005_recipe_inspired_by"
         with engine.connect() as connection:
             values = list(
-                connection.execute(
-                    text("SELECT inspired_by FROM app.recipes ORDER BY title")
-                ).scalars().all()
+                connection.execute(text("SELECT inspired_by FROM app.recipes ORDER BY title"))
+                .scalars()
+                .all()
             )
         assert values == [[], []]
     finally:

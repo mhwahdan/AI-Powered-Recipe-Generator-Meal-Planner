@@ -903,6 +903,144 @@ def test_ac_mcp_04_chicken_inspiration_with_vegan_never_returns_chicken() -> Non
         validate_and_filter_recipes(only_chicken, request)
 
 
+def test_ac_mcp_04_end_to_end_chicken_inspiration_with_vegan_filters_out_chicken(
+    db_engine: Engine,
+    test_database_url: URL,
+    test_redis_url: str,
+) -> None:
+    """AC-MCP-04, MCP-08: real MCP chicken inspiration with vegan never returns chicken."""
+    fake_db = FakeMealDb()
+
+    def _handler(
+        path: str,
+        _query: dict[str, list[str]],
+    ) -> tuple[int, bytes, dict[str, str], float]:
+        if path.endswith("/filter.php"):
+            return json_meal_response([{"idMeal": "52772", "strMeal": "Roast Chicken"}])
+        if path.endswith("/lookup.php"):
+            return json_meal_response([recorded_recipe(idMeal="52772", strMeal="Roast Chicken")])
+        return json_meal_response(None, status=404)
+
+    fake_db.handler = _handler
+    key = _TestKey()
+
+    def _make_fake_gemini_client(output_recipes: list[dict[str, Any]]) -> Any:
+        class _FakeInteractions:
+            async def create(self, **_kwargs: Any) -> Any:
+                class _Resp:
+                    status = "completed"
+                    usage = None
+                    output_text = json.dumps({"recipes": output_recipes})
+
+                return _Resp()
+
+        class _FakeAio:
+            interactions = _FakeInteractions()
+
+            async def aclose(self) -> None:
+                return None
+
+        class _FakeClient:
+            aio = _FakeAio()
+
+            def close(self) -> None:
+                return None
+
+        return _FakeClient()
+
+    try:
+        mcp_settings = RecipeToolsSettings(mealdb_api_key=TEST_KEY, mealdb_url=fake_db.url)
+        with (
+            running_recipe_tools_server(mcp_settings) as mcp_base_url,
+            _clean_redis(test_redis_url),
+            fake_jwks_server([key.public_jwk()]) as jwks,
+        ):
+            mixed_recipes = [
+                {
+                    "title": "Vegan Roast Chicken",
+                    "instructions": "Roast it.",
+                    "ingredients": [{"name": "chicken breast", "quantity": "200 g"}],
+                    "dietary_tags": ["vegan"],
+                    "servings": 2,
+                    "total_minutes": 30,
+                },
+                {
+                    "title": "Herb Lentil Skillet",
+                    "instructions": "Simmer lentils.",
+                    "ingredients": [{"name": "green lentils", "quantity": "1 cup"}],
+                    "servings": 2,
+                    "total_minutes": 25,
+                },
+            ]
+            only_chicken_recipes = [mixed_recipes[0]]
+
+            app_mixed = create_app(
+                settings=_make_api_settings(
+                    jwks.url,
+                    test_database_url,
+                    redis_url=test_redis_url,
+                    recipe_tools_url=f"{mcp_base_url}/mcp",
+                ),
+                db_engine=db_engine,
+                recipe_generator_factory=lambda s: GeminiRecipeGenerator(
+                    api_key=s.gemini_api_key,
+                    model=s.gemini_model,
+                    client_factory=lambda: _make_fake_gemini_client(mixed_recipes),
+                ),
+            )
+            with TestClient(app_mixed) as client:
+                resp = client.post(
+                    "/api/recipes/generate",
+                    headers=key.bearer_header(uuid.uuid4()),
+                    json={
+                        "ingredients": ["chicken", "lentils"],
+                        "dietary_preferences": ["vegan"],
+                        "servings": 2,
+                        "count": 2,
+                    },
+                )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert [item["source_id"] for item in body["inspired_by"]] == ["52772"]
+            assert len(body["recipes"]) == 1
+            assert body["recipes"][0]["title"] == "Herb Lentil Skillet"
+            assert body["recipes"][0]["dietary_tags"] == ["vegan"]
+            assert all(
+                "chicken" not in ing["name"].lower() for ing in body["recipes"][0]["ingredients"]
+            )
+
+            app_chicken_only = create_app(
+                settings=_make_api_settings(
+                    jwks.url,
+                    test_database_url,
+                    redis_url=test_redis_url,
+                    recipe_tools_url=f"{mcp_base_url}/mcp",
+                ),
+                db_engine=db_engine,
+                recipe_generator_factory=lambda s: GeminiRecipeGenerator(
+                    api_key=s.gemini_api_key,
+                    model=s.gemini_model,
+                    client_factory=lambda: _make_fake_gemini_client(only_chicken_recipes),
+                    sleep=lambda _s: asyncio.sleep(0),
+                ),
+            )
+            with TestClient(app_chicken_only) as client:
+                resp_bad = client.post(
+                    "/api/recipes/generate",
+                    headers=key.bearer_header(uuid.uuid4()),
+                    json={
+                        "ingredients": ["chicken"],
+                        "dietary_preferences": ["vegan"],
+                        "servings": 2,
+                        "count": 1,
+                    },
+                )
+            assert resp_bad.status_code == 502, resp_bad.text
+            assert resp_bad.json()["code"] == "ai_invalid_response"
+    finally:
+        fake_db.stop()
+
+
 # ---------------------------------------------------------------------------
 # BFF pass-through for inspired_by and AC-MCP-05 (422 on bad URL)
 # ---------------------------------------------------------------------------
