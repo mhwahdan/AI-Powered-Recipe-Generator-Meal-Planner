@@ -259,7 +259,7 @@ paths:
   /api/meal-plans:
     get:
       operationId: listMealPlans
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: List saved meal plans, newest first
       parameters:
@@ -279,7 +279,7 @@ paths:
       - $ref: "#/components/parameters/PlanId"
     get:
       operationId: getMealPlan
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Get one meal plan with its meals
       responses:
@@ -293,7 +293,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: deleteMealPlan
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Delete a meal plan
       description: Recipes linked to the plan stay saved.
@@ -313,7 +313,7 @@ paths:
         schema: { type: string, format: uuid }
     post:
       operationId: createEntryRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Generate and save the full recipe for a planned meal
       description: If the meal already has a recipe, returns it without calling Gemini.
@@ -331,7 +331,7 @@ paths:
         "504": { $ref: "#/components/responses/AiTimeout" }
     delete:
       operationId: unlinkEntryRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [meal-plans]
       summary: Remove a recipe from a planned meal
       description: The recipe stays saved and can then be deleted.

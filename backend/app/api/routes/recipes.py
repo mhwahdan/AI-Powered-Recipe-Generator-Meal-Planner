@@ -1,21 +1,19 @@
-from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from app.ai import (
-    AiInvalidResponseError,
-    AiTimeoutError,
-    AiUnavailableError,
-    RecipeGenerator,
-    create_recipe_generator,
-)
+from app.ai import AiError, RecipeGenerator
 from app.api.auth import get_current_user
-from app.api.settings import ApiSettings
-from app.db.session import DatabaseRuntime
-from app.domain import RecipeNotFoundError
+from app.api.dependencies import (
+    PageQuery,
+    PageSizeQuery,
+    get_db_session,
+    get_recipe_generator,
+    map_ai_error,
+)
+from app.domain import RecipeInUseError, RecipeNotFoundError
 from app.domain import delete_recipe as delete_saved_recipe
 from app.domain import get_recipe as get_saved_recipe
 from app.domain import list_recipes as list_saved_recipes
@@ -31,26 +29,6 @@ from app.shared.schemas import (
 )
 
 router = APIRouter(tags=["recipes"])
-
-
-def _get_db_session(request: Request) -> Iterator[Session]:
-    runtime = request.app.state.db_runtime
-    assert isinstance(runtime, DatabaseRuntime)
-    with runtime.session_scope() as session:
-        yield session
-
-
-def _get_recipe_generator(request: Request) -> RecipeGenerator:
-    factory = request.app.state.recipe_generator_factory
-    settings = request.app.state.settings
-    assert isinstance(settings, ApiSettings)
-    if factory is not None:
-        generator: RecipeGenerator = factory(settings)
-        return generator
-    return create_recipe_generator(
-        api_key=settings.gemini_api_key,
-        model=settings.gemini_model,
-    )
 
 
 @router.post(
@@ -83,34 +61,12 @@ def _get_recipe_generator(request: Request) -> RecipeGenerator:
 )
 async def generate_recipes(
     payload: GenerateRecipesRequest,
-    generator: Annotated[RecipeGenerator, Depends(_get_recipe_generator)],
+    generator: Annotated[RecipeGenerator, Depends(get_recipe_generator)],
 ) -> GeneratedRecipes:
-    error_to_raise: AppError | None = None
-    recipes = None
     try:
         recipes = await generator.generate_recipes(payload)
-    except AiInvalidResponseError:
-        error_to_raise = AppError(
-            status_code=502,
-            code="ai_invalid_response",
-            message="The recipe service returned an unusable answer. Please try again.",
-        )
-    except AiUnavailableError:
-        error_to_raise = AppError(
-            status_code=503,
-            code="ai_unavailable",
-            message="The recipe service is temporarily unavailable. Please try again.",
-        )
-    except AiTimeoutError:
-        error_to_raise = AppError(
-            status_code=504,
-            code="ai_timeout",
-            message="Generating recipes took too long. Please try again.",
-        )
-
-    if error_to_raise is not None:
-        raise error_to_raise
-    assert recipes is not None
+    except AiError as exc:
+        raise map_ai_error(exc) from None
     return GeneratedRecipes(recipes=recipes)
 
 
@@ -132,9 +88,9 @@ async def generate_recipes(
 )
 def list_recipes(
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
-    page: Annotated[int, Query(ge=1, le=10000)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    session: Annotated[Session, Depends(get_db_session)],
+    page: PageQuery = 1,
+    page_size: PageSizeQuery = 20,
 ) -> RecipePage:
     return list_saved_recipes(
         session,
@@ -164,7 +120,7 @@ def list_recipes(
 def save_recipe(
     payload: RecipeContent,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Recipe:
     return save_new_recipe(session, user_id=current_user.id, content=payload)
 
@@ -192,7 +148,7 @@ def save_recipe(
 def get_recipe(
     recipe_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Recipe:
     try:
         return get_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)
@@ -228,10 +184,16 @@ def get_recipe(
 def delete_recipe(
     recipe_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Response:
     try:
         delete_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)
     except RecipeNotFoundError:
         raise AppError(status_code=404, code="not_found", message="Recipe not found.") from None
+    except RecipeInUseError:
+        raise AppError(
+            status_code=409,
+            code="recipe_in_use",
+            message="This recipe is used in a meal plan. Remove it from the plan before deleting.",
+        ) from None
     return Response(status_code=204)

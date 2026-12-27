@@ -2,13 +2,13 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from app.ai.interface import DEFAULT_GEMINI_MODEL as DEFAULT_GEMINI_MODEL
 from app.db.settings import DatabaseSettings, get_database_settings
 from app.shared.urls import redact_url
 
 DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_AUTH_URL = "http://auth:9999"
 DEFAULT_JWKS_TIMEOUT_SECONDS = 3.0
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
 DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS = 2.0
 DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS = 2.0

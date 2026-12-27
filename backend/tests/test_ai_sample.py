@@ -4,6 +4,7 @@ import itertools
 import pytest
 
 from app.ai.dietary import ingredients_pass_dietary_check, recipe_passes_dietary_check
+from app.ai.interface import MealRecipeRequest
 from app.ai.sample import DEFAULT_SAMPLE_PLAN_DELAY_SECONDS, SampleRecipeGenerator
 from app.ai.sample_data import SAMPLE_PLAN_MEALS, SAMPLE_RECIPES
 from app.shared.schemas import (
@@ -169,3 +170,29 @@ def test_sample_meal_plan_delay_setting() -> None:
     fast_gen = SampleRecipeGenerator(plan_delay_seconds=0.0, sleep=fake_sleep)
     asyncio.run(fast_gen.generate_meal_plan(request))
     assert slept == []
+
+
+def test_sample_meal_recipe_all_512_diet_combinations() -> None:
+    """AC-PLAN-08, PLAN-15: sample meal recipe returns 1 valid recipe for all 512 diet combos."""
+    all_diets = list(Diet)
+    assert len(all_diets) == 9
+    generator = SampleRecipeGenerator(plan_delay_seconds=0.0)
+
+    count = 0
+    for bits in itertools.product((False, True), repeat=len(all_diets)):
+        count += 1
+        diets = [diet for diet, enabled in zip(all_diets, bits, strict=True) if enabled]
+        request = MealRecipeRequest(
+            title="Herb Tomato & Zucchini Skillet",
+            description="Quick pan-cooked vegetables with herbs.",
+            dietary_preferences=diets,
+            servings=4,
+            count=1,
+        )
+        recipes = asyncio.run(generator.generate_recipes(request))
+        assert len(recipes) == 1
+        recipe = recipes[0]
+        assert recipe.servings == 2
+        assert recipe.dietary_tags == diets
+        assert recipe_passes_dietary_check(recipe, diets), f"diets={diets} recipe={recipe.title}"
+    assert count == 512

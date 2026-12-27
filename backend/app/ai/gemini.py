@@ -28,12 +28,15 @@ from app.ai.interface import (
     AiTimeoutError,
     AiUnavailableError,
     GeneratedMealPlan,
+    MealRecipeRequest,
 )
 from app.ai.prompt import (
     MEAL_PLAN_SYSTEM_INSTRUCTION,
+    MEAL_RECIPE_SYSTEM_INSTRUCTION,
     RECIPE_SYSTEM_INSTRUCTION,
     build_meal_plan_response_schema,
     build_meal_plan_user_input,
+    build_meal_recipe_user_input,
     build_recipe_response_schema,
     build_recipe_user_input,
     validate_and_filter_recipes,
@@ -364,10 +367,18 @@ class GeminiRecipeGenerator:
         # Raised outside every except block so __cause__ and __context__ are both None.
         raise terminal_error or AiUnavailableError("Gemini service is unavailable.")
 
-    async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+    async def generate_recipes(
+        self, request: GenerateRecipesRequest | MealRecipeRequest
+    ) -> list[RecipeContent]:
+        if isinstance(request, MealRecipeRequest):
+            system_instruction = MEAL_RECIPE_SYSTEM_INSTRUCTION
+            user_input = build_meal_recipe_user_input(request)
+        else:
+            system_instruction = RECIPE_SYSTEM_INSTRUCTION
+            user_input = build_recipe_user_input(request)
         return await self._generate_structured(
-            system_instruction=RECIPE_SYSTEM_INSTRUCTION,
-            user_input=build_recipe_user_input(request),
+            system_instruction=system_instruction,
+            user_input=user_input,
             response_schema=build_recipe_response_schema(request.count),
             parse_answer=lambda text: validate_and_filter_recipes(text, request),
             timeout_seconds=self._total_timeout_seconds,

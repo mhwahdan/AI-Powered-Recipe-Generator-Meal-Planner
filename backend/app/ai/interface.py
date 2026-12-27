@@ -1,14 +1,18 @@
+from dataclasses import dataclass
 from typing import Annotated, Protocol
 
 from pydantic import BaseModel, BeforeValidator, Field
 
 from app.shared.schemas import (
+    Diet,
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
     MealType,
     RecipeContent,
     _clean_text,
 )
+
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 
 class AiError(Exception):
@@ -43,7 +47,18 @@ class GeneratedMealPlan(BaseModel):
     meals: list[GeneratedMeal]
 
 
+@dataclass(frozen=True)
+class MealRecipeRequest:
+    title: str
+    description: str
+    dietary_preferences: list[Diet]
+    servings: int
+    count: int = 1
+
+
 class RecipeGenerator(Protocol):
-    async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]: ...
+    async def generate_recipes(
+        self, request: GenerateRecipesRequest | MealRecipeRequest
+    ) -> list[RecipeContent]: ...
 
     async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan: ...

@@ -20,7 +20,7 @@ from sqlalchemy import Engine
 from sqlalchemy.engine import URL
 
 from app.ai.gemini import TOTAL_TIMEOUT_SECONDS
-from app.ai.interface import GeneratedMealPlan, RecipeGenerator
+from app.ai.interface import GeneratedMealPlan, MealRecipeRequest, RecipeGenerator
 from app.api.main import create_app as create_api_app
 from app.api.settings import ApiSettings
 from app.bff.clients import AuthClient
@@ -872,7 +872,9 @@ class _BlockingGenerator:
         self._started = started
         self._release = release
 
-    async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+    async def generate_recipes(
+        self, request: GenerateRecipesRequest | MealRecipeRequest
+    ) -> list[RecipeContent]:
         self._started.set()
         while not self._release.is_set():
             await asyncio.sleep(0.01)

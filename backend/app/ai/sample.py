@@ -7,7 +7,12 @@ from app.ai.dietary import (
     recipe_passes_dietary_check,
     tokens_contain_phrase,
 )
-from app.ai.interface import AiInvalidResponseError, GeneratedMeal, GeneratedMealPlan
+from app.ai.interface import (
+    AiInvalidResponseError,
+    GeneratedMeal,
+    GeneratedMealPlan,
+    MealRecipeRequest,
+)
 from app.ai.sample_data import SAMPLE_PLAN_MEALS, SAMPLE_RECIPES, SamplePlanMeal, SampleRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
@@ -56,17 +61,34 @@ class SampleRecipeGenerator:
         self._plan_delay_seconds = max(0.0, plan_delay_seconds)
         self._sleep = asyncio.sleep if sleep is None else sleep
 
-    async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+    async def generate_recipes(
+        self, request: GenerateRecipesRequest | MealRecipeRequest
+    ) -> list[RecipeContent]:
         required_diets = set(request.dietary_preferences)
-        requested_phrases = _collect_requested_phrases(request.ingredients)
-
-        scored: list[tuple[int, int, SampleRecipe]] = []
-        for index, sample in enumerate(SAMPLE_RECIPES):
-            if not required_diets.issubset(sample.dietary_tags):
-                continue
-            names = tuple(name for name, _quantity in sample.ingredients)
-            score = _count_matching_ingredients(requested_phrases, names)
-            scored.append((-score, index, sample))
+        if isinstance(request, MealRecipeRequest):
+            meal_title_tokens = tuple(normalize_tokens(request.title))
+            meal_word_set = set(meal_title_tokens) | set(normalize_tokens(request.description))
+            scored: list[tuple[int, int, SampleRecipe]] = []
+            for index, sample in enumerate(SAMPLE_RECIPES):
+                if not required_diets.issubset(sample.dietary_tags):
+                    continue
+                sample_title_tokens = tuple(normalize_tokens(sample.title))
+                exact_title = 1 if sample_title_tokens == meal_title_tokens else 0
+                sample_words = set(sample_title_tokens)
+                for name, _quantity in sample.ingredients:
+                    sample_words.update(normalize_tokens(name))
+                overlap = len(meal_word_set & sample_words)
+                score = exact_title * 1000 + overlap
+                scored.append((-score, index, sample))
+        else:
+            requested_phrases = _collect_requested_phrases(request.ingredients)
+            scored = []
+            for index, sample in enumerate(SAMPLE_RECIPES):
+                if not required_diets.issubset(sample.dietary_tags):
+                    continue
+                names = tuple(name for name, _quantity in sample.ingredients)
+                score = _count_matching_ingredients(requested_phrases, names)
+                scored.append((-score, index, sample))
 
         scored.sort(key=lambda entry: (entry[0], entry[1]))
 

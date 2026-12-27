@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -6,8 +5,8 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
+from app.api.dependencies import get_db_session
 from app.api.queue import JobQueue
-from app.db.session import DatabaseRuntime
 from app.domain import (
     JobInProgressError,
     JobNotFoundError,
@@ -20,13 +19,6 @@ from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError, Error
 from app.shared.schemas import ActiveJob, GenerateMealPlanRequest, Job, User
 
 router = APIRouter(tags=["meal-plans"])
-
-
-def _get_db_session(request: Request) -> Iterator[Session]:
-    runtime = request.app.state.db_runtime
-    assert isinstance(runtime, DatabaseRuntime)
-    with runtime.session_scope() as session:
-        yield session
 
 
 def _get_job_queue(request: Request) -> JobQueue:
@@ -53,7 +45,7 @@ def _get_job_queue(request: Request) -> JobQueue:
 def generate_meal_plan(
     payload: GenerateMealPlanRequest,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
     job_queue: Annotated[JobQueue, Depends(_get_job_queue)],
 ) -> Job:
     try:
@@ -88,7 +80,7 @@ def generate_meal_plan(
 )
 def get_active_job(
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> ActiveJob:
     return get_user_active_job(session, user_id=current_user.id)
 
@@ -107,7 +99,7 @@ def get_active_job(
 def get_job(
     job_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(_get_db_session)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> Job:
     try:
         return get_user_job(session, user_id=current_user.id, job_id=job_id)

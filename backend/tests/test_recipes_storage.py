@@ -448,7 +448,7 @@ def test_list_recipes_uses_fixed_query_count(
     assert r1.status_code == 200 and len(r1.json()["items"]) == 1
     assert r20.status_code == 200 and len(r20.json()["items"]) == 20
     assert len(queries_for_1) == len(queries_for_20)
-    assert len(queries_for_1) <= 3
+    assert len(queries_for_1) <= 2
 
 
 def test_list_recipes_handles_max_page_and_validates_query_params(
@@ -888,3 +888,177 @@ def test_recipe_endpoints_return_503_when_database_is_unavailable(
         for leaked in (password, "SELECT", "DELETE", "Traceback"):
             assert leaked not in resp.text
     assert password not in caplog.text
+
+
+def test_get_recipe_concurrent_delete_after_read_never_500(
+    db_engine: Engine,
+    test_database_url: URL,
+) -> None:
+    """REC-13: deleting a recipe after the first SELECT never yields 500."""
+    key = _TestKey()
+    user_id = uuid.uuid4()
+    recipe_id = _insert_raw_recipe(
+        db_engine,
+        user_id=user_id,
+        title="Race Recipe",
+        created_at=datetime.now(UTC),
+        ingredient_count=3,
+    )
+    fired = False
+
+    def _delete_after_first_select(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _parameters: Any,
+        _context: Any,
+        _executemany: Any,
+    ) -> None:
+        nonlocal fired
+        stmt_lower = statement.lower()
+        if fired or not stmt_lower.lstrip().startswith("select") or "app.recipes" not in stmt_lower:
+            return
+        fired = True
+        other_engine = create_db_engine(database_url=test_database_url)
+        try:
+            with other_engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM app.recipes WHERE id = :id"),
+                    {"id": recipe_id},
+                )
+        finally:
+            other_engine.dispose()
+
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        event.listen(db_engine, "after_cursor_execute", _delete_after_first_select)
+        try:
+            with TestClient(app, raise_server_exceptions=False) as client:
+                resp = client.get(
+                    f"/api/recipes/{recipe_id}",
+                    headers=key.bearer_header(user_id),
+                )
+        finally:
+            event.remove(db_engine, "after_cursor_execute", _delete_after_first_select)
+
+    assert fired is True
+    assert resp.status_code in (200, 404)
+    if resp.status_code == 200:
+        body = resp.json()
+        assert body["id"] == str(recipe_id)
+        assert body["ingredients"] == [
+            {"name": "ing-1", "quantity": "1 cup"},
+            {"name": "ing-2", "quantity": "2 cup"},
+            {"name": "ing-3", "quantity": "3 cup"},
+        ]
+
+
+def test_list_recipes_concurrent_delete_after_read_never_500(
+    db_engine: Engine,
+    test_database_url: URL,
+) -> None:
+    """REC-12: deleting a recipe after the page SELECT never yields 500."""
+    key = _TestKey()
+    user_id = uuid.uuid4()
+    base_time = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    r1 = _insert_raw_recipe(
+        db_engine,
+        user_id=user_id,
+        title="First",
+        created_at=base_time,
+        ingredient_count=3,
+    )
+    _insert_raw_recipe(
+        db_engine,
+        user_id=user_id,
+        title="Second",
+        created_at=base_time + timedelta(minutes=1),
+        ingredient_count=3,
+    )
+    fired = False
+
+    def _delete_after_page_select(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _parameters: Any,
+        _context: Any,
+        _executemany: Any,
+    ) -> None:
+        nonlocal fired
+        stmt_lower = statement.lower()
+        if (
+            fired
+            or not stmt_lower.lstrip().startswith("select")
+            or "app.recipes" not in stmt_lower
+            or "count(" in stmt_lower
+        ):
+            return
+        fired = True
+        other_engine = create_db_engine(database_url=test_database_url)
+        try:
+            with other_engine.begin() as conn:
+                conn.execute(text("DELETE FROM app.recipes WHERE id = :id"), {"id": r1})
+        finally:
+            other_engine.dispose()
+
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        event.listen(db_engine, "after_cursor_execute", _delete_after_page_select)
+        try:
+            with TestClient(app, raise_server_exceptions=False) as client:
+                resp = client.get("/api/recipes", headers=key.bearer_header(user_id))
+        finally:
+            event.remove(db_engine, "after_cursor_execute", _delete_after_page_select)
+
+    assert fired is True
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert 1 <= len(items) <= 2
+    for item in items:
+        assert item["ingredients"] == [
+            {"name": "ing-1", "quantity": "1 cup"},
+            {"name": "ing-2", "quantity": "2 cup"},
+            {"name": "ing-3", "quantity": "3 cup"},
+        ]
+
+
+def test_list_recipes_page_size_counts_recipes_not_joined_ingredient_rows(
+    db_engine: Engine,
+    test_database_url: URL,
+) -> None:
+    """REC-12, GEN-05: LIMIT/OFFSET count recipes even when each recipe has 5 ingredients."""
+    user_id = uuid.uuid4()
+    base_time = datetime(2026, 8, 1, 9, 0, tzinfo=UTC)
+    created_ids = [
+        _insert_raw_recipe(
+            db_engine,
+            user_id=user_id,
+            title=f"Multi-Ing {idx}",
+            created_at=base_time + timedelta(minutes=idx),
+            ingredient_count=5,
+        )
+        for idx in range(5)
+    ]
+    expected_ids = [str(rid) for rid in reversed(created_ids)]
+    expected_ingredients = [{"name": f"ing-{i}", "quantity": f"{i} cup"} for i in range(1, 6)]
+
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        headers = key.bearer_header(user_id)
+        seen_ids: list[str] = []
+        with TestClient(app) as client:
+            for page, expected_len in ((1, 2), (2, 2), (3, 1)):
+                resp = client.get(f"/api/recipes?page={page}&page_size=2", headers=headers)
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["total"] == 5
+                assert body["page"] == page
+                assert body["page_size"] == 2
+                assert len(body["items"]) == expected_len
+                for item in body["items"]:
+                    seen_ids.append(item["id"])
+                    assert item["ingredients"] == expected_ingredients
+
+    assert seen_ids == expected_ids

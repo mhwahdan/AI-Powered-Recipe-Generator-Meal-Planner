@@ -117,6 +117,8 @@ forbidden_modules = [
     "app.db.models",
     "app.db.recipes",
     "app.db.jobs",
+    "app.db.meal_plans",
+    "app.db.pagination",
 ]
 
 [[tool.importlinter.contracts]]
