@@ -9,22 +9,19 @@ export const DEFAULT_RECIPE_COUNT = 3;
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE = 10000;
 
+export const RECIPE_CRITERIA_FIELDS = ["ingredients", "dietary_preferences", "servings"] as const;
+export type RecipeCriteriaField = (typeof RECIPE_CRITERIA_FIELDS)[number];
+
+export interface RecipeCriteriaValues {
+  ingredients: string[];
+  dietary_preferences: Diet[];
+  servings: number;
+}
+
 export interface DietOption {
   value: Diet;
   label: string;
 }
-
-export const DIET_OPTIONS: readonly DietOption[] = [
-  { value: "vegetarian", label: "Vegetarian" },
-  { value: "vegan", label: "Vegan" },
-  { value: "pescatarian", label: "Pescatarian" },
-  { value: "gluten_free", label: "Gluten-free" },
-  { value: "dairy_free", label: "Dairy-free" },
-  { value: "nut_free", label: "Nut-free" },
-  { value: "halal", label: "Halal" },
-  { value: "kosher", label: "Kosher" },
-  { value: "low_carb", label: "Low-carb" },
-];
 
 const DIET_LABELS: Record<Diet, string> = {
   vegetarian: "Vegetarian",
@@ -38,11 +35,60 @@ const DIET_LABELS: Record<Diet, string> = {
   low_carb: "Low-carb",
 };
 
+export const DIET_OPTIONS: readonly DietOption[] = (
+  Object.entries(DIET_LABELS) as [Diet, string][]
+).map(([value, label]) => ({ value, label }));
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LEADING_STEP_NUMBER_RE = /^(?:step\s+)?\d+(?:\s*[.):]|\s+-)\s+/i;
 
 export function formatDietLabel(diet: Diet): string {
   return DIET_LABELS[diet];
+}
+
+export type IngredientCheckResult =
+  | { kind: "empty" }
+  | { kind: "duplicate" }
+  | { kind: "error"; message: string }
+  | { kind: "add"; value: string };
+
+export function validateNewIngredient(
+  rawValue: string,
+  existing: readonly string[],
+): IngredientCheckResult {
+  const trimmed = rawValue.trim();
+  if (trimmed === "") {
+    return { kind: "empty" };
+  }
+  if (trimmed.length > MAX_INGREDIENT_LENGTH) {
+    return {
+      kind: "error",
+      message: `Use at most ${MAX_INGREDIENT_LENGTH} characters per ingredient.`,
+    };
+  }
+  const lower = trimmed.toLowerCase();
+  if (existing.some((item) => item.toLowerCase() === lower)) {
+    return { kind: "duplicate" };
+  }
+  if (existing.length >= MAX_INGREDIENTS) {
+    return {
+      kind: "error",
+      message: `You can add at most ${MAX_INGREDIENTS} ingredients.`,
+    };
+  }
+  return { kind: "add", value: trimmed };
+}
+
+export function parseServings(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number.parseInt(trimmed, 10);
+  if (value < MIN_SERVINGS || value > MAX_SERVINGS) {
+    return null;
+  }
+  return value;
 }
 
 export function formatDuration(minutes: number | null): string | null {
