@@ -49,6 +49,12 @@ class RecipeModel(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    rating: Mapped["RatingModel | None"] = relationship(
+        back_populates="recipe",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 
 class RecipeIngredientModel(Base):
@@ -65,6 +71,22 @@ class RecipeIngredientModel(Base):
     quantity: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
     recipe: Mapped[RecipeModel] = relationship(back_populates="ingredients")
+
+
+class RatingModel(Base):
+    __tablename__ = "ratings"
+    __table_args__ = (CheckConstraint("stars >= 1 AND stars <= 5", name="stars_range"),)
+
+    recipe_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{APP_SCHEMA}.recipes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    stars: Mapped[int] = mapped_column(Integer, nullable=False)
+    comment: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    recipe: Mapped[RecipeModel] = relationship(back_populates="rating")
 
 
 def _meal_plan_entry_order() -> tuple[Any, Any]:
