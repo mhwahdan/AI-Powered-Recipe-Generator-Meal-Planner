@@ -31,6 +31,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { RecipeDetailPage } from "./pages/RecipeDetailPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { StatsPage } from "./pages/StatsPage";
 import { buildAuthPath, getNextFromSearch } from "./routing/safeNext";
 import styles from "./App.module.css";
 
@@ -168,6 +169,7 @@ function BootstrapGate() {
           <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
           <Route path="/meal-plans" element={<MealPlansPage />} />
           <Route path="/meal-plans/:planId" element={<MealPlanDetailPage />} />
+          <Route path="/stats" element={<StatsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

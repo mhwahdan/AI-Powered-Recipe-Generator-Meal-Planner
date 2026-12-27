@@ -106,6 +106,15 @@ export function AppLayout() {
             >
               Meal plans
             </NavLink>
+            <NavLink
+              to="/stats"
+              end
+              className={({ isActive }) =>
+                isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+              }
+            >
+              Stats
+            </NavLink>
           </nav>
 
           <div className={styles.account}>
