@@ -1,0 +1,345 @@
+import json
+import uuid
+from typing import Any
+from unittest.mock import patch
+
+import psycopg
+import pytest
+import sqlalchemy.orm
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from jwt.algorithms import ECAlgorithm
+from sqlalchemy.engine import URL
+
+import app.db.session as db_session_module
+from app.ai.interface import (
+    AiInvalidResponseError,
+    AiTimeoutError,
+    AiUnavailableError,
+)
+from app.api.main import create_app
+from app.api.settings import ApiSettings
+from app.db.settings import DatabaseSettings
+from app.shared.schemas import GenerateRecipesRequest, Ingredient, RecipeContent
+from tests.helpers import fake_jwks_server, valid_claims
+
+
+class _TestKey:
+    def __init__(self, kid: str = "rec-key-1") -> None:
+        self.kid = kid
+        self.private_key = ec.generate_private_key(ec.SECP256R1())
+
+    def public_jwk(self) -> dict[str, Any]:
+        raw = json.loads(ECAlgorithm.to_jwk(self.private_key.public_key()))
+        assert isinstance(raw, dict)
+        return {**raw, "kid": self.kid, "alg": "ES256", "use": "sig", "key_ops": ["verify"]}
+
+    def bearer_header(self) -> dict[str, str]:
+        import jwt
+
+        token = jwt.encode(
+            valid_claims(sub=str(uuid.uuid4()), email="chef@example.com"),
+            self.private_key,
+            algorithm="ES256",
+            headers={"kid": self.kid},
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+
+def _make_settings(auth_url: str, *, gemini_api_key: str = "") -> ApiSettings:
+    db_url = URL.create(
+        drivername="postgresql+psycopg",
+        username="app",
+        password="unused-in-generate-tests",
+        host="127.0.0.1",
+        port=55432,
+        database="meal_planner_test",
+    )
+    return ApiSettings(
+        database=DatabaseSettings(url=db_url),
+        gemini_api_key=gemini_api_key,
+        auth_url=auth_url,
+    )
+
+
+def _assert_error(response: Any, *, status_code: int, code: str) -> dict[str, Any]:
+    assert response.status_code == status_code
+    body = response.json()
+    assert isinstance(body, dict)
+    assert set(body.keys()) == {"code", "message", "fields"}
+    assert body["code"] == code
+    assert isinstance(body["message"], str) and body["message"].strip() != ""
+    assert isinstance(body["fields"], list)
+    return body
+
+
+def test_generate_recipes_sample_mode_returns_valid_recipes() -> None:
+    """AC-REC-01, REC-01, REC-10: sample mode returns 1..3 contract-valid recipes."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato", "cheese", "bread"]},
+            )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body.keys()) == {"recipes"}
+    recipes = body["recipes"]
+    assert 1 <= len(recipes) <= 3
+    for item in recipes:
+        validated = RecipeContent.model_validate(item)
+        assert validated.servings == 2
+        assert validated.dietary_tags == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_field"),
+    [
+        ({}, "ingredients"),
+        ({"ingredients": [], "dietary_preferences": []}, "ingredients"),
+        ({"ingredients": ["   "], "dietary_preferences": []}, "ingredients.0"),
+        ({"ingredients": [f"ing{i}" for i in range(31)]}, "ingredients"),
+        ({"ingredients": ["a" * 61]}, "ingredients.0"),
+        ({"ingredients": ["bad\x00name"]}, "ingredients.0"),
+        ({"dietary_preferences": ["unknown_diet"]}, "dietary_preferences.0"),
+        ({"ingredients": ["tomato"], "servings": 0}, "servings"),
+        ({"ingredients": ["tomato"], "servings": 13}, "servings"),
+        ({"ingredients": ["tomato"], "servings": True}, "servings"),
+        ({"ingredients": ["tomato"], "count": 0}, "count"),
+        ({"ingredients": ["tomato"], "count": 4}, "count"),
+        ({"ingredients": ["tomato"], "count": True}, "count"),
+    ],
+)
+def test_generate_recipes_validation_errors(payload: dict[str, Any], expected_field: str) -> None:
+    """AC-REC-02, REC-01, REC-14: invalid inputs return 422 naming the offending field."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json=payload,
+            )
+
+    body = _assert_error(response, status_code=422, code="validation_error")
+    fields = {entry["field"] for entry in body["fields"]}
+    assert expected_field in fields
+
+
+def test_generate_recipes_trims_before_length_check_and_deduplicates_preferences() -> None:
+    """REC-14: text is trimmed before length check and repeated preferences are removed."""
+    key = _TestKey()
+    padded_60 = "   " + ("t" * 60) + "   "
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={
+                    "ingredients": [padded_60],
+                    "dietary_preferences": ["vegan", "gluten_free", "vegan"],
+                },
+            )
+
+    assert response.status_code == 200
+    recipes = response.json()["recipes"]
+    assert 1 <= len(recipes) <= 3
+    for recipe in recipes:
+        assert recipe["dietary_tags"] == ["vegan", "gluten_free"]
+
+
+def test_generate_recipes_requires_authentication() -> None:
+    """GEN-03, AC-API-04: missing bearer token returns 401 not_authenticated."""
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                json={"ingredients": ["tomato"]},
+            )
+
+    _assert_error(response, status_code=401, code="not_authenticated")
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_status", "expected_code"),
+    [
+        (AiInvalidResponseError("bad"), 502, "ai_invalid_response"),
+        (AiUnavailableError("down"), 503, "ai_unavailable"),
+        (AiTimeoutError("slow"), 504, "ai_timeout"),
+    ],
+)
+def test_generate_recipes_maps_ai_errors_without_leaking_details(
+    exc: Exception,
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    """AC-REC-05, AC-REC-06, REC-08: AI errors map cleanly to the Error contract."""
+
+    class _FailingGenerator:
+        async def generate_recipes(self, request: GenerateRecipesRequest) -> list[RecipeContent]:
+            _ = request
+            raise exc
+
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(
+            settings=_make_settings(jwks.url),
+            recipe_generator_factory=lambda _s: _FailingGenerator(),
+        )
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato"]},
+            )
+
+    body = _assert_error(response, status_code=expected_status, code=expected_code)
+    assert body["fields"] == []
+    assert "bad" not in body["message"]
+    assert "down" not in body["message"]
+    assert "slow" not in body["message"]
+
+
+def test_generate_recipes_opens_no_database_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """REC-01, GEN-07: endpoint and its dependencies open no database session."""
+
+    def _forbid(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("Database session or connection must not be opened.")
+
+    monkeypatch.setattr(db_session_module, "create_db_engine", _forbid)
+    monkeypatch.setattr(db_session_module, "create_session_factory", _forbid)
+    monkeypatch.setattr(db_session_module, "session_scope", _forbid)
+    monkeypatch.setattr(sqlalchemy.orm.Session, "__init__", _forbid)
+    monkeypatch.setattr(psycopg, "connect", _forbid)
+
+    key = _TestKey()
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url))
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato", "cheese"]},
+            )
+
+    assert response.status_code == 200
+    assert 1 <= len(response.json()["recipes"]) <= 3
+
+
+def test_gemini_client_is_created_on_request_not_at_startup() -> None:
+    """GEN-12, REC-06: client is created when generation starts, not on app startup."""
+    key = _TestKey()
+    created_count = 0
+
+    class _FakeAio:
+        class interactions:
+            @staticmethod
+            async def create(**_kwargs: Any) -> Any:
+                class _Resp:
+                    status = "completed"
+                    output_text = json.dumps(
+                        {
+                            "recipes": [
+                                RecipeContent(
+                                    title="Quick Pasta",
+                                    instructions="Boil and serve.",
+                                    ingredients=[Ingredient(name="pasta", quantity="200 g")],
+                                    dietary_tags=[],
+                                    servings=2,
+                                    total_minutes=15,
+                                ).model_dump(mode="json")
+                            ]
+                        }
+                    )
+                    usage = None
+
+                return _Resp()
+
+        async def aclose(self) -> None:
+            return None
+
+    class _FakeClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            nonlocal created_count
+            created_count += 1
+            self.aio = _FakeAio()
+
+        def close(self) -> None:
+            return None
+
+    with (
+        fake_jwks_server([key.public_jwk()]) as jwks,
+        patch("google.genai.Client", side_effect=_FakeClient),
+    ):
+        app = create_app(settings=_make_settings(jwks.url, gemini_api_key="FAKE-KEY-STARTUP"))
+        assert created_count == 0
+        with TestClient(app) as client:
+            assert created_count == 0
+            response = client.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["pasta"]},
+            )
+            assert response.status_code == 200
+            assert created_count == 1
+
+
+def test_two_app_instances_share_nothing_for_generation() -> None:
+    """GEN-12: two core API copies share no in-memory state when generating recipes."""
+    key = _TestKey()
+    calls: list[str] = []
+
+    def _make_gen(label: str) -> Any:
+        class _LabeledGenerator:
+            async def generate_recipes(
+                self, request: GenerateRecipesRequest
+            ) -> list[RecipeContent]:
+                _ = request
+                calls.append(label)
+                return [
+                    RecipeContent(
+                        title=f"From {label}",
+                        instructions="Cook.",
+                        ingredients=[Ingredient(name="tomato", quantity="1")],
+                        dietary_tags=[],
+                        servings=2,
+                        total_minutes=10,
+                    )
+                ]
+
+        return _LabeledGenerator()
+
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app_a = create_app(
+            settings=_make_settings(jwks.url),
+            recipe_generator_factory=lambda _s: _make_gen("A"),
+        )
+        app_b = create_app(
+            settings=_make_settings(jwks.url),
+            recipe_generator_factory=lambda _s: _make_gen("B"),
+        )
+        with TestClient(app_a) as client_a, TestClient(app_b) as client_b:
+            resp_a = client_a.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato"]},
+            )
+            resp_b = client_b.post(
+                "/api/recipes/generate",
+                headers=key.bearer_header(),
+                json={"ingredients": ["tomato"]},
+            )
+
+    assert resp_a.status_code == 200
+    assert resp_b.status_code == 200
+    assert resp_a.json()["recipes"][0]["title"] == "From A"
+    assert resp_b.json()["recipes"][0]["title"] == "From B"
+    assert calls == ["A", "B"]

@@ -4,13 +4,14 @@ from typing import Any
 
 from fastapi import Depends, FastAPI
 
+from app.ai import RecipeGenerator
 from app.api.auth import (
     PUBLIC_API_ENDPOINTS,
     AccessTokenVerifier,
     JwksKeyStore,
     require_access_token,
 )
-from app.api.routes import system_router
+from app.api.routes import recipes_router, system_router
 from app.api.settings import ApiSettings, get_api_settings
 from app.db.health import DatabaseHealthProbe
 from app.shared.errors import register_error_handlers
@@ -43,6 +44,7 @@ def create_app(
     *,
     settings: ApiSettings | None = None,
     clock: Callable[[], float] | None = None,
+    recipe_generator_factory: Callable[[ApiSettings], RecipeGenerator] | None = None,
 ) -> FastAPI:
     resolved_settings = get_api_settings() if settings is None else settings
     health_probe = DatabaseHealthProbe(
@@ -78,8 +80,10 @@ def create_app(
     app.state.health_probe = health_probe
     app.state.jwks_store = jwks_store
     app.state.token_verifier = token_verifier
+    app.state.recipe_generator_factory = recipe_generator_factory
     register_error_handlers(app)
     app.include_router(system_router)
+    app.include_router(recipes_router)
     return app
 
 
