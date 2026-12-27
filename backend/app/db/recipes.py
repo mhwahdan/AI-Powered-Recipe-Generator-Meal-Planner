@@ -35,6 +35,7 @@ def insert_recipe(
             )
             for position, ingredient in enumerate(content.ingredients, start=1)
         ],
+        rating=None,
     )
     session.add(recipe)
     session.flush()
@@ -48,11 +49,11 @@ def get_recipe_by_id(
     recipe_id: UUID,
 ) -> RecipeModel | None:
     """Fetch a single recipe belonging to user_id with ingredients loaded in order."""
-    # Load recipe and ingredients in one statement so a concurrent delete between two
-    # READ COMMITTED snapshots cannot return a recipe with missing ingredients.
+    # Load recipe, ingredients, and rating in one statement so a concurrent delete between
+    # READ COMMITTED snapshots cannot return a recipe with missing ingredients or rating.
     stmt = (
         select(RecipeModel)
-        .options(joinedload(RecipeModel.ingredients))
+        .options(joinedload(RecipeModel.ingredients), joinedload(RecipeModel.rating))
         .where(RecipeModel.id == recipe_id, RecipeModel.user_id == user_id)
     )
     return session.execute(stmt).unique().scalar_one_or_none()
@@ -67,11 +68,11 @@ def list_recipes_page(
 ) -> tuple[list[RecipeModel], int]:
     """Return one page of recipes newest-first (id ASC tie-break) in a fixed query count."""
     count_stmt = select(func.count()).select_from(RecipeModel).where(RecipeModel.user_id == user_id)
-    # Load recipes and ingredients in one statement (same READ COMMITTED snapshot);
+    # Load recipes, ingredients, and ratings in one statement (same READ COMMITTED snapshot);
     # SQLAlchemy wraps LIMIT/OFFSET in a subquery so pagination still counts recipes.
     rows_stmt = (
         select(RecipeModel)
-        .options(joinedload(RecipeModel.ingredients))
+        .options(joinedload(RecipeModel.ingredients), joinedload(RecipeModel.rating))
         .where(RecipeModel.user_id == user_id)
         .order_by(RecipeModel.created_at.desc(), RecipeModel.id.asc())
     )

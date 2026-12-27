@@ -115,10 +115,12 @@ allow_indirect_imports = true
 source_modules = ["app.api.routes"]
 forbidden_modules = [
     "app.db.models",
+    "app.db.ratings",
     "app.db.recipes",
     "app.db.jobs",
     "app.db.meal_plans",
     "app.db.pagination",
+    "app.db.stats",
 ]
 
 [[tool.importlinter.contracts]]

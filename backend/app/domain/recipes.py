@@ -6,15 +6,25 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import RecipeModel
+from app.db.ratings import delete_rating, upsert_rating
 from app.db.recipes import (
     delete_recipe_by_id,
     get_recipe_by_id,
     insert_recipe,
     list_recipes_page,
 )
-from app.shared.schemas import Diet, Ingredient, Recipe, RecipeContent, RecipePage
+from app.shared.schemas import (
+    Diet,
+    Ingredient,
+    Rating,
+    RatingInput,
+    Recipe,
+    RecipeContent,
+    RecipePage,
+)
 
 MEAL_PLAN_ENTRY_RECIPE_FK = "fk_meal_plan_entries_recipe_id_recipes"
+RATING_RECIPE_FK = "fk_ratings_recipe_id_recipes"
 
 
 class RecipeNotFoundError(Exception):
@@ -43,7 +53,15 @@ def recipe_row_to_schema(row: RecipeModel) -> Recipe:
         dietary_tags=[Diet(tag) for tag in row.dietary_tags],
         servings=row.servings,
         total_minutes=row.total_minutes,
-        rating=None,
+        rating=(
+            Rating(
+                stars=row.rating.stars,
+                comment=row.rating.comment,
+                updated_at=ensure_utc(row.rating.updated_at),
+            )
+            if row.rating is not None
+            else None
+        ),
         created_at=ensure_utc(row.created_at),
     )
 
@@ -98,9 +116,9 @@ def get_recipe(
     return recipe_row_to_schema(row)
 
 
-def _is_recipe_in_use_fk_violation(exc: IntegrityError) -> bool:
+def _is_constraint_violation(exc: IntegrityError, constraint_name: str) -> bool:
     diag = getattr(exc.orig, "diag", None)
-    return getattr(diag, "constraint_name", None) == MEAL_PLAN_ENTRY_RECIPE_FK
+    return getattr(diag, "constraint_name", None) == constraint_name
 
 
 def delete_recipe(
@@ -115,8 +133,55 @@ def delete_recipe(
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        if _is_recipe_in_use_fk_violation(exc):
+        if _is_constraint_violation(exc, MEAL_PLAN_ENTRY_RECIPE_FK):
             raise RecipeInUseError(str(recipe_id)) from None
         raise
     if not deleted:
+        raise RecipeNotFoundError(str(recipe_id))
+
+
+def rate_recipe(
+    session: Session,
+    *,
+    user_id: UUID,
+    recipe_id: UUID,
+    payload: RatingInput,
+    now: Callable[[], datetime] | None = None,
+) -> Rating:
+    """Add or replace a rating for one of user_id's recipes, or raise RecipeNotFoundError."""
+    clock = now if now is not None else lambda: datetime.now(UTC)
+    try:
+        row = upsert_rating(
+            session,
+            user_id=user_id,
+            recipe_id=recipe_id,
+            stars=payload.stars,
+            comment=payload.comment,
+            updated_at=clock().astimezone(UTC),
+        )
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if _is_constraint_violation(exc, RATING_RECIPE_FK):
+            raise RecipeNotFoundError(str(recipe_id)) from None
+        raise
+    if row is None:
+        raise RecipeNotFoundError(str(recipe_id))
+    return Rating(
+        stars=row.stars,
+        comment=row.comment,
+        updated_at=ensure_utc(row.updated_at),
+    )
+
+
+def remove_rating(
+    session: Session,
+    *,
+    user_id: UUID,
+    recipe_id: UUID,
+) -> None:
+    """Remove any rating on user_id's recipe; raise RecipeNotFoundError if not owned."""
+    owned = delete_rating(session, user_id=user_id, recipe_id=recipe_id)
+    session.commit()
+    if not owned:
         raise RecipeNotFoundError(str(recipe_id))
