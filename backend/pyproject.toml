@@ -5,6 +5,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.168.5",
+    "google-genai>=3.12.0",
     "httpx2>=2.18.2",
     "psycopg[binary]>=3.3.11",
     "pyjwt[crypto]>=2.10.0",
@@ -36,6 +37,7 @@ pythonpath = ["."]
 
 [tool.importlinter]
 root_package = "app"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "BFF imports only app.shared from this codebase"
@@ -63,6 +65,21 @@ forbidden_modules = [
     "app.db",
     "app.ai",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Gemini SDK is imported only inside app.ai"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "app.api",
+    "app.bff",
+    "app.worker",
+    "app.setup",
+    "app.domain",
+    "app.db",
+    "app.shared",
+]
+forbidden_modules = ["google"]
 
 [dependency-groups]
 dev = [
