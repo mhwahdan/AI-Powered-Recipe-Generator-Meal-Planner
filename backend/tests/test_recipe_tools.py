@@ -252,7 +252,7 @@ def test_untrusted_text_is_cleaned_and_cut(server_url: str, mealdb: FakeMealDb) 
         [
             _recorded_recipe(
                 strMeal="T\x00\x1b" + "t" * 300,
-                strInstructions="Step 1.\x07\n\ud800" + "i" * 20000,
+                strInstructions="Step\t1.\x07\n\ud800" + "i" * 20000,
                 strIngredient1="n" * 300,
                 strMeasure1="m" * 300,
             )

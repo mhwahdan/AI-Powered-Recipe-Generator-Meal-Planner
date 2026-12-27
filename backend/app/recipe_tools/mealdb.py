@@ -153,7 +153,7 @@ def _clean_text(value: object, max_length: int) -> str:
     """Drop control characters except line breaks, and cut the text to a maximum length."""
     if not isinstance(value, str):
         return ""
-    lines = value.replace("\r\n", "\n").replace("\r", "\n")
+    lines = value.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
     kept = "".join(char for char in lines if char == "\n" or unicodedata.category(char)[0] != "C")
     return kept.strip()[:max_length].strip()
 
