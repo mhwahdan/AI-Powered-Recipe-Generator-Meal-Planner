@@ -7,7 +7,8 @@ from app.db.migrations import (
     downgrade_database,
     upgrade_database,
 )
-from app.db.session import create_db_engine, create_session_factory, session_scope
+from app.db.models import RecipeIngredientModel, RecipeModel
+from app.db.session import DatabaseRuntime, create_db_engine, create_session_factory, session_scope
 from app.db.settings import DatabaseSettings, get_database_settings, normalize_database_url
 
 __all__ = [
@@ -17,7 +18,10 @@ __all__ = [
     "Base",
     "DatabaseHealthCheckError",
     "DatabaseHealthProbe",
+    "DatabaseRuntime",
     "DatabaseSettings",
+    "RecipeIngredientModel",
+    "RecipeModel",
     "build_alembic_config",
     "check_database_migrations",
     "create_db_engine",

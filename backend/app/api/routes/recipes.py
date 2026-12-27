@@ -1,6 +1,9 @@
+from collections.abc import Iterator
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy.orm import Session
 
 from app.ai import (
     AiInvalidResponseError,
@@ -9,11 +12,32 @@ from app.ai import (
     RecipeGenerator,
     create_recipe_generator,
 )
+from app.api.auth import get_current_user
 from app.api.settings import ApiSettings
+from app.db.session import DatabaseRuntime
+from app.domain import RecipeNotFoundError
+from app.domain import delete_recipe as delete_saved_recipe
+from app.domain import get_recipe as get_saved_recipe
+from app.domain import list_recipes as list_saved_recipes
+from app.domain import save_recipe as save_new_recipe
 from app.shared.errors import AppError, Error
-from app.shared.schemas import GeneratedRecipes, GenerateRecipesRequest
+from app.shared.schemas import (
+    GeneratedRecipes,
+    GenerateRecipesRequest,
+    Recipe,
+    RecipeContent,
+    RecipePage,
+    User,
+)
 
 router = APIRouter(tags=["recipes"])
+
+
+def _get_db_session(request: Request) -> Iterator[Session]:
+    runtime = request.app.state.db_runtime
+    assert isinstance(runtime, DatabaseRuntime)
+    with runtime.session_scope() as session:
+        yield session
 
 
 def _get_recipe_generator(request: Request) -> RecipeGenerator:
@@ -88,3 +112,126 @@ async def generate_recipes(
         raise error_to_raise
     assert recipes is not None
     return GeneratedRecipes(recipes=recipes)
+
+
+@router.get(
+    "/api/recipes",
+    operation_id="listRecipes",
+    summary="List saved recipes, newest first",
+    response_model=RecipePage,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def list_recipes(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(_get_db_session)],
+    page: Annotated[int, Query(ge=1, le=10000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> RecipePage:
+    return list_saved_recipes(
+        session,
+        user_id=current_user.id,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post(
+    "/api/recipes",
+    operation_id="saveRecipe",
+    summary="Save a recipe",
+    status_code=201,
+    response_model=Recipe,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def save_recipe(
+    payload: RecipeContent,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(_get_db_session)],
+) -> Recipe:
+    return save_new_recipe(session, user_id=current_user.id, content=payload)
+
+
+@router.get(
+    "/api/recipes/{recipe_id}",
+    operation_id="getRecipe",
+    summary="Get one saved recipe",
+    response_model=Recipe,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        404: {
+            "model": Error,
+            "description": "Missing, or belongs to someone else (`not_found`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def get_recipe(
+    recipe_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(_get_db_session)],
+) -> Recipe:
+    try:
+        return get_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)
+    except RecipeNotFoundError:
+        raise AppError(status_code=404, code="not_found", message="Recipe not found.") from None
+
+
+@router.delete(
+    "/api/recipes/{recipe_id}",
+    operation_id="deleteRecipe",
+    summary="Delete a saved recipe",
+    status_code=204,
+    response_class=Response,
+    responses={
+        401: {
+            "model": Error,
+            "description": "No valid access token (`not_authenticated`)",
+        },
+        404: {
+            "model": Error,
+            "description": "Missing, or belongs to someone else (`not_found`)",
+        },
+        409: {
+            "model": Error,
+            "description": "The recipe is used in a meal plan (`recipe_in_use`)",
+        },
+        422: {
+            "model": Error,
+            "description": "Invalid input (`validation_error`)",
+        },
+    },
+)
+def delete_recipe(
+    recipe_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(_get_db_session)],
+) -> Response:
+    try:
+        delete_saved_recipe(session, user_id=current_user.id, recipe_id=recipe_id)
+    except RecipeNotFoundError:
+        raise AppError(status_code=404, code="not_found", message="Recipe not found.") from None
+    return Response(status_code=204)

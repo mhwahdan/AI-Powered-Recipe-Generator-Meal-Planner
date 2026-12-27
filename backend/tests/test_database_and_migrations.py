@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 import pytest
 from alembic import command
@@ -7,7 +8,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, text
 from sqlalchemy.engine import URL
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.db.base import APP_SCHEMA, NAMING_CONVENTION, Base
@@ -83,6 +84,19 @@ def test_engine_and_session_scope_connect_to_postgres(
         assert session.execute(text("SELECT 1")).scalar_one() == 1
 
 
+def test_engine_hides_bound_parameters_in_database_errors(db_engine: Engine) -> None:
+    """GEN-04, GEN-08: SQLAlchemy errors never include bound recipe parameters."""
+    assert db_engine.hide_parameters is True
+    marker = "secret-recipe-marker-xyz"
+    with pytest.raises(DataError) as exc_info, db_engine.connect() as connection:
+        connection.execute(
+            text("SELECT id FROM app.recipes WHERE title = :recipe_text AND 1 / :divisor = 1"),
+            {"recipe_text": marker, "divisor": 0},
+        )
+    assert marker not in str(exc_info.value)
+    assert marker not in repr(exc_info.value)
+
+
 def _get_app_tables(engine: Engine) -> list[str]:
     with engine.connect() as connection:
         return list(
@@ -148,7 +162,7 @@ def test_migrations_run_on_empty_database_and_can_be_undone(empty_database_url: 
 
         upgrade_database(empty_database_url)
         assert _get_current_revision(engine) == expected_head
-        assert _get_app_tables(engine) == ["alembic_version"]
+        assert _get_app_tables(engine) == ["alembic_version", "recipe_ingredients", "recipes"]
 
         # Running upgrade a second time must be a safe no-op.
         upgrade_database(empty_database_url)
@@ -156,10 +170,191 @@ def test_migrations_run_on_empty_database_and_can_be_undone(empty_database_url: 
 
         downgrade_database(empty_database_url, "base")
         assert _get_current_revision(engine) is None
+        assert _get_app_tables(engine) == ["alembic_version"]
 
         # Re-applying after downgrade returns to head.
         upgrade_database(empty_database_url)
         assert _get_current_revision(engine) == expected_head
+        assert _get_app_tables(engine) == ["alembic_version", "recipe_ingredients", "recipes"]
+    finally:
+        engine.dispose()
+
+
+def test_recipes_migration_schema_constraints_and_index(empty_database_url: URL) -> None:
+    """REC-11, REC-12, REC-13, GEN-09: migration creates exact tables, checks, FK, and index."""
+    upgrade_database(empty_database_url)
+    engine = create_db_engine(database_url=empty_database_url)
+    try:
+        with engine.connect() as connection:
+            recipe_cols = {
+                row[0]: (row[1], row[2], row[3])
+                for row in connection.execute(
+                    text(
+                        """
+                        SELECT column_name, data_type, character_maximum_length, is_nullable
+                        FROM information_schema.columns
+                        WHERE table_schema = :schema AND table_name = 'recipes'
+                        """
+                    ),
+                    {"schema": APP_SCHEMA},
+                ).all()
+            }
+            assert recipe_cols == {
+                "id": ("uuid", None, "NO"),
+                "user_id": ("uuid", None, "NO"),
+                "title": ("character varying", 200, "NO"),
+                "instructions": ("text", None, "NO"),
+                "dietary_tags": ("ARRAY", None, "NO"),
+                "servings": ("integer", None, "NO"),
+                "total_minutes": ("integer", None, "YES"),
+                "created_at": ("timestamp with time zone", None, "NO"),
+            }
+
+            ing_cols = {
+                row[0]: (row[1], row[2], row[3])
+                for row in connection.execute(
+                    text(
+                        """
+                        SELECT column_name, data_type, character_maximum_length, is_nullable
+                        FROM information_schema.columns
+                        WHERE table_schema = :schema AND table_name = 'recipe_ingredients'
+                        """
+                    ),
+                    {"schema": APP_SCHEMA},
+                ).all()
+            }
+            assert ing_cols == {
+                "recipe_id": ("uuid", None, "NO"),
+                "position": ("integer", None, "NO"),
+                "name": ("character varying", 100, "NO"),
+                "quantity": ("character varying", 60, "YES"),
+            }
+
+            tags_udt = connection.execute(
+                text(
+                    """
+                    SELECT udt_name
+                    FROM information_schema.columns
+                    WHERE table_schema = :schema
+                      AND table_name = 'recipes'
+                      AND column_name = 'dietary_tags'
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            ).scalar_one()
+            assert tags_udt == "_text"
+
+            fks = connection.execute(
+                text(
+                    """
+                    SELECT
+                        src_tbl.relname,
+                        dst_ns.nspname,
+                        dst_tbl.relname,
+                        con.confdeltype
+                    FROM pg_constraint con
+                    JOIN pg_class src_tbl ON src_tbl.oid = con.conrelid
+                    JOIN pg_namespace src_ns ON src_ns.oid = src_tbl.relnamespace
+                    JOIN pg_class dst_tbl ON dst_tbl.oid = con.confrelid
+                    JOIN pg_namespace dst_ns ON dst_ns.oid = dst_tbl.relnamespace
+                    WHERE con.contype = 'f' AND src_ns.nspname = :schema
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            ).all()
+            assert fks == [("recipe_ingredients", APP_SCHEMA, "recipes", "c")]
+
+            indexdef = connection.execute(
+                text(
+                    """
+                    SELECT indexdef
+                    FROM pg_indexes
+                    WHERE schemaname = :schema
+                      AND tablename = 'recipes'
+                      AND indexname = 'ix_recipes_user_id_created_at_id'
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            ).scalar_one()
+            assert "(user_id, created_at DESC, id)" in indexdef
+
+        user_id = uuid.uuid4()
+        for bad_servings in (0, 13):
+            with pytest.raises(IntegrityError), engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO app.recipes
+                            (id, user_id, title, instructions, dietary_tags, servings, created_at)
+                        VALUES
+                            (:id, :user_id, 'Test', 'Cook.', ARRAY[]::text[], :servings, NOW())
+                        """
+                    ),
+                    {"id": uuid.uuid4(), "user_id": user_id, "servings": bad_servings},
+                )
+
+        for bad_minutes in (0, 10081):
+            with pytest.raises(IntegrityError), engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO app.recipes
+                            (id, user_id, title, instructions, dietary_tags,
+                             servings, total_minutes, created_at)
+                        VALUES
+                            (:id, :user_id, 'Test', 'Cook.', ARRAY[]::text[],
+                             2, :minutes, NOW())
+                        """
+                    ),
+                    {"id": uuid.uuid4(), "user_id": user_id, "minutes": bad_minutes},
+                )
+
+        valid_ids = [uuid.uuid4(), uuid.uuid4()]
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipes
+                        (id, user_id, title, instructions, dietary_tags,
+                         servings, total_minutes, created_at)
+                    VALUES
+                        (:id1, :user_id, 'Min', 'Cook.', ARRAY['vegan']::text[], 1, 1, NOW()),
+                        (:id2, :user_id, 'Max', 'Cook.', ARRAY[]::text[], 12, 10080, NOW())
+                    """
+                ),
+                {"id1": valid_ids[0], "id2": valid_ids[1], "user_id": user_id},
+            )
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipe_ingredients (recipe_id, position, name, quantity)
+                    VALUES (:recipe_id, 1, 'salt', NULL)
+                    """
+                ),
+                {"recipe_id": valid_ids[0]},
+            )
+
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipe_ingredients (recipe_id, position, name, quantity)
+                    VALUES (:recipe_id, 0, 'bad', '1')
+                    """
+                ),
+                {"recipe_id": valid_ids[0]},
+            )
+
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM app.recipes WHERE id = :id"),
+                {"id": valid_ids[0]},
+            )
+            remaining = connection.execute(
+                text("SELECT COUNT(*) FROM app.recipe_ingredients WHERE recipe_id = :id"),
+                {"id": valid_ids[0]},
+            ).scalar_one()
+        assert remaining == 0
     finally:
         engine.dispose()
 

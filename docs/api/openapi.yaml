@@ -92,7 +92,7 @@ paths:
   /api/recipes:
     get:
       operationId: listRecipes
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: List saved recipes, newest first
       parameters:
@@ -108,7 +108,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     post:
       operationId: saveRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Save a recipe
       requestBody:
@@ -130,7 +130,7 @@ paths:
       - $ref: "#/components/parameters/RecipeId"
     get:
       operationId: getRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Get one saved recipe
       responses:
@@ -144,7 +144,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: deleteRecipe
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Delete a saved recipe
       responses:

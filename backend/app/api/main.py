@@ -1,8 +1,13 @@
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
+from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from app.ai import RecipeGenerator
 from app.api.auth import (
@@ -14,8 +19,15 @@ from app.api.auth import (
 from app.api.routes import recipes_router, system_router
 from app.api.settings import ApiSettings, get_api_settings
 from app.db.health import DatabaseHealthProbe
-from app.shared.errors import register_error_handlers
+from app.db.session import DatabaseRuntime
+from app.shared.errors import (
+    SERVICE_UNAVAILABLE_MESSAGE,
+    build_error_response,
+    register_error_handlers,
+)
 from app.shared.logging import configure_app_logging
+
+logger = logging.getLogger(__name__)
 
 _BEARER_SECURITY_SCHEME: dict[str, Any] = {
     "type": "http",
@@ -41,17 +53,28 @@ class _CoreApiApp(FastAPI):
         return schema
 
 
+async def _handle_database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
+    logger.warning("Database operation unavailable (%s)", type(exc).__name__)
+    return build_error_response(
+        status_code=503,
+        code="service_unavailable",
+        message=SERVICE_UNAVAILABLE_MESSAGE,
+    )
+
+
 def create_app(
     *,
     settings: ApiSettings | None = None,
     clock: Callable[[], float] | None = None,
     recipe_generator_factory: Callable[[ApiSettings], RecipeGenerator] | None = None,
+    db_engine: Engine | None = None,
 ) -> FastAPI:
     resolved_settings = get_api_settings() if settings is None else settings
     health_probe = DatabaseHealthProbe(
         resolved_settings.database.url,
         timeout_seconds=resolved_settings.health_check_timeout_seconds,
     )
+    db_runtime = DatabaseRuntime(resolved_settings.database, engine=db_engine)
     jwks_store = JwksKeyStore(
         resolved_settings.jwks_url,
         timeout_seconds=resolved_settings.jwks_timeout_seconds,
@@ -65,6 +88,7 @@ def create_app(
             yield
         finally:
             jwks_store.close()
+            db_runtime.close()
             health_probe.close()
 
     app = _CoreApiApp(
@@ -79,10 +103,18 @@ def create_app(
     )
     app.state.settings = resolved_settings
     app.state.health_probe = health_probe
+    app.state.db_runtime = db_runtime
     app.state.jwks_store = jwks_store
     app.state.token_verifier = token_verifier
     app.state.recipe_generator_factory = recipe_generator_factory
     register_error_handlers(app)
+    for exc_type in (
+        OperationalError,
+        InterfaceError,
+        DisconnectionError,
+        SQLAlchemyTimeoutError,
+    ):
+        app.add_exception_handler(exc_type, _handle_database_unavailable)
     app.include_router(system_router)
     app.include_router(recipes_router)
     return app
