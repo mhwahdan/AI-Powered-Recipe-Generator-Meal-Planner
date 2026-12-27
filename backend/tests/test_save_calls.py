@@ -4,7 +4,7 @@ import socket
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -43,6 +43,7 @@ from app.api.settings import (
 from app.bff.main import create_app as create_bff_app
 from app.bff.sessions import session_key
 from app.db.settings import DatabaseSettings
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -123,7 +124,9 @@ class _FakeGenerator:
     async def generate_recipes(
         self,
         request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]:
+        _ = inspiration
         with self._lock:
             self.recipe_calls.append(request)
             self._batch += 1
@@ -331,7 +334,10 @@ def test_save_03_api_settings_rejects_non_positive_or_non_int_limits(
 
 
 def _with_dietary_tags(body: dict[str, Any], tags: list[str]) -> dict[str, Any]:
-    return {"recipes": [{**recipe, "dietary_tags": list(tags)} for recipe in body["recipes"]]}
+    return {
+        **body,
+        "recipes": [{**recipe, "dietary_tags": list(tags)} for recipe in body["recipes"]],
+    }
 
 
 def test_ac_save_01_cache_hit_normalizes_ingredients_and_fresh_replaces(
@@ -542,10 +548,48 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
     "bad_value",
     [
         "{not-json",
-        json.dumps({"v": 999, "recipes": []}),
+        json.dumps({"v": 999, "recipes": [], "inspired_by": []}),
+        # Old v1 cache entry without inspired_by must be safely ignored after version bump.
         json.dumps(
             {
                 "v": 1,
+                "recipes": [
+                    {
+                        "title": "Old Cached Recipe",
+                        "instructions": "Cook.",
+                        "ingredients": [{"name": "lentils", "quantity": "1 cup"}],
+                        "dietary_tags": ["vegan"],
+                        "servings": 2,
+                        "total_minutes": 20,
+                    }
+                ],
+            }
+        ),
+        json.dumps(
+            {
+                "v": 2,
+                "recipes": [
+                    {
+                        "title": "Bad Inspiration Entry",
+                        "instructions": "Cook.",
+                        "ingredients": [{"name": "lentils", "quantity": "1 cup"}],
+                        "dietary_tags": ["vegan"],
+                        "servings": 2,
+                        "total_minutes": 20,
+                    }
+                ],
+                "inspired_by": [
+                    {
+                        "source_id": "1",
+                        "title": "Evil",
+                        "url": "https://evil.example/meal/1",
+                    }
+                ],
+            }
+        ),
+        json.dumps(
+            {
+                "v": 2,
                 "recipes": [
                     {
                         "title": "Wrong Servings",
@@ -556,11 +600,12 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
                         "total_minutes": 20,
                     }
                 ],
+                "inspired_by": [],
             }
         ),
         json.dumps(
             {
-                "v": 1,
+                "v": 2,
                 "recipes": [
                     {
                         "title": "Vegan Chicken Trap",
@@ -571,6 +616,7 @@ def test_save_01_cache_varies_by_model_servings_count_and_never_caches_errors(
                         "total_minutes": 20,
                     }
                 ],
+                "inspired_by": [],
             }
         ),
     ],

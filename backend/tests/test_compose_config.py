@@ -144,6 +144,11 @@ def test_compose_secrets_and_env_isolation() -> None:
     assert demo_daily_limit_services == ["api"]
 
     assert services["api"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
+    assert services["api"]["environment"]["RECIPE_TOOLS_URL"] == "http://recipe-tools:8000/mcp"
+    recipe_tools_url_services = [
+        name for name, cfg in services.items() if "RECIPE_TOOLS_URL" in cfg.get("environment", {})
+    ]
+    assert recipe_tools_url_services == ["api"]
     assert services["worker"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
     assert services["worker"]["environment"]["DB_USER"] == "app"
 

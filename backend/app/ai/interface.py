@@ -1,9 +1,11 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Protocol
 
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     Diet,
     GenerateMealPlanRequest,
@@ -81,7 +83,9 @@ class MealRecipeRequest:
 
 class RecipeGenerator(Protocol):
     async def generate_recipes(
-        self, request: GenerateRecipesRequest | MealRecipeRequest
+        self,
+        request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]: ...
 
     async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan: ...

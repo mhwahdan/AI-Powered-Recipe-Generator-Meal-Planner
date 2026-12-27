@@ -16,6 +16,7 @@ from app.db.recipes import (
 from app.shared.schemas import (
     Diet,
     Ingredient,
+    Inspiration,
     Rating,
     RatingInput,
     Recipe,
@@ -53,6 +54,7 @@ def recipe_row_to_schema(row: RecipeModel) -> Recipe:
         dietary_tags=[Diet(tag) for tag in row.dietary_tags],
         servings=row.servings,
         total_minutes=row.total_minutes,
+        inspired_by=[Inspiration.model_validate(item) for item in row.inspired_by],
         rating=(
             Rating(
                 stars=row.rating.stars,

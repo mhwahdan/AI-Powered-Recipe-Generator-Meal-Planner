@@ -3,7 +3,7 @@ import contextlib
 import logging
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +35,7 @@ from app.ai.prompt import (
     MEAL_PLAN_SYSTEM_INSTRUCTION,
     MEAL_RECIPE_SYSTEM_INSTRUCTION,
     RECIPE_SYSTEM_INSTRUCTION,
+    RECIPE_WITH_INSPIRATION_SYSTEM_INSTRUCTION,
     build_meal_plan_response_schema,
     build_meal_plan_user_input,
     build_meal_recipe_user_input,
@@ -43,7 +44,14 @@ from app.ai.prompt import (
     validate_and_filter_recipes,
     validate_meal_plan,
 )
-from app.shared.schemas import Diet, GenerateMealPlanRequest, GenerateRecipesRequest, RecipeContent
+from app.shared.recipe_search import SourceRecipe
+from app.shared.schemas import (
+    MAX_INSPIRATION_ITEMS,
+    Diet,
+    GenerateMealPlanRequest,
+    GenerateRecipesRequest,
+    RecipeContent,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -394,14 +402,21 @@ class GeminiRecipeGenerator:
         raise terminal_error or AiUnavailableError("Gemini service is unavailable.")
 
     async def generate_recipes(
-        self, request: GenerateRecipesRequest | MealRecipeRequest
+        self,
+        request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]:
         if isinstance(request, MealRecipeRequest):
             system_instruction = MEAL_RECIPE_SYSTEM_INSTRUCTION
             user_input = build_meal_recipe_user_input(request)
         else:
-            system_instruction = RECIPE_SYSTEM_INSTRUCTION
-            user_input = build_recipe_user_input(request)
+            used_inspiration = tuple(inspiration[:MAX_INSPIRATION_ITEMS])
+            if used_inspiration:
+                system_instruction = RECIPE_WITH_INSPIRATION_SYSTEM_INSTRUCTION
+                user_input = build_recipe_user_input(request, used_inspiration)
+            else:
+                system_instruction = RECIPE_SYSTEM_INSTRUCTION
+                user_input = build_recipe_user_input(request)
         return await self._generate_structured(
             system_instruction=system_instruction,
             user_input=user_input,

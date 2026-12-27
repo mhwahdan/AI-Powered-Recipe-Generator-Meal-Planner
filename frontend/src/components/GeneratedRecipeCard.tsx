@@ -6,6 +6,7 @@ import { getBootstrapUser } from "../api/bootstrap";
 import { refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, isAbortError } from "../api/errors";
 import {
+  type Inspiration,
   type RecipeContent,
   recipeDetailQueryKey,
   recipesListKeyPrefix,
@@ -19,9 +20,10 @@ import styles from "./GeneratedRecipeCard.module.css";
 
 export interface GeneratedRecipeCardProps {
   recipe: RecipeContent;
+  inspiredBy?: readonly Inspiration[];
 }
 
-export function GeneratedRecipeCard({ recipe }: GeneratedRecipeCardProps) {
+export function GeneratedRecipeCard({ recipe, inspiredBy = [] }: GeneratedRecipeCardProps) {
   const queryClient = useQueryClient();
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -87,7 +89,9 @@ export function GeneratedRecipeCard({ recipe }: GeneratedRecipeCardProps) {
     }
     savingRef.current = true;
     setSaveError(null);
-    saveMutation.mutate(recipe);
+    const payload: RecipeContent =
+      inspiredBy.length > 0 ? { ...recipe, inspired_by: [...inspiredBy] } : recipe;
+    saveMutation.mutate(payload);
   }
 
   return (

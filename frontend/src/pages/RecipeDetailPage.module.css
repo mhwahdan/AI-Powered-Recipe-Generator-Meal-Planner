@@ -36,6 +36,17 @@
   min-width: 0;
 }
 
+.allergyNote {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--line-height-base);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

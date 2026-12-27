@@ -41,6 +41,11 @@ class RecipeModel(Base):
     dietary_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     servings: Mapped[int] = mapped_column(Integer, nullable=False)
     total_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    inspired_by: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON,
+        nullable=False,
+        server_default=text("'[]'::json"),
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     ingredients: Mapped[list["RecipeIngredientModel"]] = relationship(

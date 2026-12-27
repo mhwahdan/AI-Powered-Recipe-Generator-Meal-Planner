@@ -17,6 +17,7 @@ import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FormMessage } from "../components/FormMessage";
 import { RecipeDetails } from "../components/RecipeDetails";
+import { RecipeInspiration } from "../components/RecipeInspiration";
 import { RecipeRatingForm } from "../components/RecipeRatingForm";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { isValidUuid } from "../recipes/format";
@@ -205,7 +206,14 @@ export function RecipeDetailPage() {
   return (
     <Card title={recipe.title}>
       <div className={styles.content}>
+        <p className={styles.allergyNote} role="note">
+          This recipe is AI-generated. Always check the ingredients if you have food allergies or
+          dietary restrictions.
+        </p>
+
         <RecipeDetails recipe={recipe} headingLevel="h2" />
+
+        <RecipeInspiration inspiredBy={recipe.inspired_by} headingLevel="h2" />
 
         <RecipeRatingForm
           key={recipe.id}

@@ -360,6 +360,11 @@ export interface components {
             /** @example 2 slices */
             quantity: string | null;
         };
+        Inspiration: {
+            source_id: string;
+            title: string;
+            url: string;
+        };
         RecipeContent: {
             title: string;
             /** @description One step per line. */
@@ -368,9 +373,12 @@ export interface components {
             dietary_tags: components["schemas"]["Diet"][];
             servings: number;
             total_minutes: number | null;
+            /** @default [] */
+            inspired_by: components["schemas"]["Inspiration"][];
         };
         GeneratedRecipes: {
             recipes: components["schemas"]["RecipeContent"][];
+            inspired_by: components["schemas"]["Inspiration"][];
         };
         Rating: {
             stars: number;
@@ -387,6 +395,7 @@ export interface components {
             dietary_tags: components["schemas"]["Diet"][];
             servings: number;
             total_minutes: number | null;
+            inspired_by: components["schemas"]["Inspiration"][];
             /** @description Always null until step 4. */
             rating: components["schemas"]["Rating"] | null;
             /** Format: date-time */

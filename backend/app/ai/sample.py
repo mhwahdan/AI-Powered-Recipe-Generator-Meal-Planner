@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from app.ai.dietary import (
     ingredients_pass_dietary_check,
@@ -14,6 +14,7 @@ from app.ai.interface import (
     MealRecipeRequest,
 )
 from app.ai.sample_data import SAMPLE_PLAN_MEALS, SAMPLE_RECIPES, SamplePlanMeal, SampleRecipe
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -62,8 +63,11 @@ class SampleRecipeGenerator:
         self._sleep = asyncio.sleep if sleep is None else sleep
 
     async def generate_recipes(
-        self, request: GenerateRecipesRequest | MealRecipeRequest
+        self,
+        request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]:
+        _ = inspiration
         required_diets = set(request.dietary_preferences)
         if isinstance(request, MealRecipeRequest):
             meal_title_tokens = tuple(normalize_tokens(request.title))
