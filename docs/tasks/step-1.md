@@ -44,7 +44,7 @@ These tasks split `docs/specs/01-setup-and-auth.md` into small pieces of work. T
 **Whole-app checks**
 - [x] 1.19 Browser test
 - [x] 1.20 CI for the running app
-- [ ] 1.21 README and final check
+- [x] 1.21 README and final check
 
 ---
 
