@@ -26,7 +26,7 @@
 ## Requirements: calling Gemini
 
 - **REC-06** All AI calls go through one interface in `app/ai`, with a real and a sample implementation (GEN-06). Routes and business code never import the Gemini SDK.
-- **REC-07** The real one uses the `google-genai` SDK's Interactions API with a JSON schema for the answer, `store=False`, a low thinking level and a limit on the answer's length. The model comes from `GEMINI_MODEL`, which defaults to `gemini-3.8-flash`.
+- **REC-07** The real one uses the `google-genai` SDK's Interactions API with a JSON schema for the answer, `store=False`, a low thinking level and a limit on the answer's length. The model comes from `GEMINI_MODEL`, which defaults to `gemini-3.5-flash-lite`.
 - **REC-08** One generation takes at most 60 seconds, including retries. The SDK's own retries are off. These are the outcomes:
 
 | What happens | What we do | Final response |
@@ -89,7 +89,7 @@ Index on `user_id`, `created_at` descending, `id`.
 
 | Variable | Default | Used by | Purpose |
 |---|---|---|---|
-| `GEMINI_MODEL` | `gemini-3.8-flash` | `api` | The Gemini model |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | `api` | The Gemini model |
 
 ## Left out
 
