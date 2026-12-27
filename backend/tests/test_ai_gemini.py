@@ -3,6 +3,7 @@ import json
 import logging
 import threading
 import time
+import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -307,7 +308,7 @@ def test_retry_connection_error_retries_twice_then_unavailable() -> None:
         assert call["store"] is False
         assert call["automatic_continuation"] is False
         assert call["generation_config"]["thinking_level"] == "low"
-        assert call["generation_config"]["max_output_tokens"] > 0
+        assert call["generation_config"]["max_output_tokens"] == 8192
         assert call["response_format"]["type"] == "text"
         assert call["response_format"]["mime_type"] == "application/json"
 
@@ -633,10 +634,68 @@ def test_mixed_transient_and_invalid_failures_have_independent_limits() -> None:
     assert [r.title for r in recipes] == ["Finally Good"]
 
 
+def test_validate_and_filter_accepts_null_quantity_and_total_minutes() -> None:
+    """REC-03: Gemini answers with null ingredient quantity and null total_minutes succeed."""
+    request = GenerateRecipesRequest(ingredients=["tomato"], servings=2, count=1)
+    raw = json.dumps(
+        {
+            "recipes": [
+                _valid_recipe_dict(
+                    title="Simple Tomato",
+                    ingredients=[
+                        {"name": "tomato", "quantity": "2"},
+                        {"name": "salt", "quantity": None},
+                    ],
+                    total_minutes=None,
+                )
+            ]
+        }
+    )
+
+    recipes = validate_and_filter_recipes(raw, request)
+
+    assert len(recipes) == 1
+    assert recipes[0].ingredients[1].quantity is None
+    assert recipes[0].total_minutes is None
+
+
+def test_deeply_nested_json_counts_as_invalid_response() -> None:
+    """REC-05, REC-08: RecursionError from json.loads is treated as unusable, not unavailable."""
+    deep_json = "[" * 2000 + "]" * 2000
+    request = GenerateRecipesRequest(ingredients=["tomato"])
+    with pytest.raises(AiInvalidResponseError):
+        validate_and_filter_recipes(deep_json, request)
+
+    clock = _FakeClock()
+    fake_client = _FakeClient(
+        [
+            _FakeInteraction(status="completed", output_text=deep_json),
+            _FakeInteraction(status="completed", output_text=deep_json),
+        ],
+        clock=clock,
+    )
+
+    async def fake_sleep(seconds: float) -> None:
+        clock.advance(seconds)
+
+    generator = GeminiRecipeGenerator(
+        api_key="test-key",
+        model="test-model",
+        client_factory=lambda: fake_client,
+        clock=clock,
+        sleep=fake_sleep,
+    )
+    with pytest.raises(AiInvalidResponseError) as exc_info:
+        asyncio.run(generator.generate_recipes(request))
+
+    _assert_unchained_error(exc_info.value)
+    assert len(fake_client.interactions_fake.calls) == 2
+
+
 def test_unexpected_sdk_exception_is_contained_without_logging_message(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """AC-REC-06, REC-09: unexpected SDK errors never leak message/traceback or chain."""
+    """AC-REC-06, REC-09: unexpected SDK errors log only class name, never message or traceback."""
     marker = "unexpected-prompt-marker"
     fake_client = _FakeClient([RuntimeError(marker)])
     generator = GeminiRecipeGenerator(
@@ -654,6 +713,8 @@ def test_unexpected_sdk_exception_is_contained_without_logging_message(
     assert marker not in str(exc_info.value)
     assert marker not in caplog.text
     assert "Traceback" not in caplog.text
+    error_messages = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("RuntimeError" in msg for msg in error_messages)
 
 
 # ---------------------------------------------------------------------------
@@ -750,6 +811,7 @@ def test_real_sdk_happy_path_sends_expected_request_and_logs_tokens(
     assert sent_body["store"] is False
     assert sent_body["system_instruction"] == RECIPE_SYSTEM_INSTRUCTION
     assert sent_body["generation_config"]["thinking_level"] == "low"
+    assert sent_body["generation_config"]["max_output_tokens"] == 8192
     assert sent_body["response_format"]["type"] == "text"
     assert sent_body["response_format"]["mime_type"] == "application/json"
     assert [r.title for r in recipes] == ["Tomato Toast"]
@@ -819,6 +881,97 @@ def test_real_sdk_failing_call_never_leaks_key_prompt_or_answer_at_debug(
         assert any("settings" in msg.lower() for msg in errors)
 
 
+def test_real_sdk_null_quantity_round_trips() -> None:
+    """REC-03, REC-07: real SDK generation succeeds when Gemini returns quantity=null."""
+    recipe_payload = json.dumps(
+        {
+            "recipes": [
+                _valid_recipe_dict(
+                    title="Simple Salad",
+                    ingredients=[
+                        {"name": "tomato", "quantity": "2"},
+                        {"name": "salt", "quantity": None},
+                    ],
+                    total_minutes=None,
+                )
+            ]
+        }
+    )
+
+    def _serve(handler: BaseHTTPRequestHandler) -> None:
+        resp = json.dumps(
+            {
+                "id": "int-null",
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [{"type": "text", "text": recipe_payload}],
+                    }
+                ],
+                "usage": None,
+            }
+        ).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(resp)))
+        handler.end_headers()
+        handler.wfile.write(resp)
+
+    with _fake_gemini_server(_serve) as (server_url, seen):
+        generator = GeminiRecipeGenerator(
+            api_key="FAKE-KEY-NULL-QTY",
+            model="test-model",
+            http_options=types.HttpOptions(base_url=server_url),
+        )
+        recipes = asyncio.run(
+            generator.generate_recipes(GenerateRecipesRequest(ingredients=["tomato"]))
+        )
+
+    assert len(seen) == 1
+    assert recipes[0].ingredients[1].quantity is None
+    assert recipes[0].total_minutes is None
+
+
+def test_real_sdk_silences_requires_continuation_user_warning() -> None:
+    """REC-08: requires_continuation UserWarning from the SDK is silenced around the call."""
+    import google.genai._interactions_continuation as continuation
+
+    def _serve(handler: BaseHTTPRequestHandler) -> None:
+        resp = json.dumps(
+            {
+                "id": "int-cont",
+                "status": "requires_continuation",
+                "continuation_token": "tok-1",
+                "steps": [],
+            }
+        ).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(resp)))
+        handler.end_headers()
+        handler.wfile.write(resp)
+
+    continuation._incomplete_continuation_warned = False
+    with (
+        _fake_gemini_server(_serve) as (server_url, seen),
+        warnings.catch_warnings(record=True) as caught,
+    ):
+        warnings.simplefilter("always")
+        generator = GeminiRecipeGenerator(
+            api_key="FAKE-KEY-CONT",
+            model="test-model",
+            http_options=types.HttpOptions(base_url=server_url),
+            sleep=lambda _s: asyncio.sleep(0),
+        )
+        with pytest.raises(AiInvalidResponseError) as exc_info:
+            asyncio.run(generator.generate_recipes(GenerateRecipesRequest(ingredients=["tomato"])))
+
+    _assert_unchained_error(exc_info.value)
+    assert len(seen) == 2
+    assert [w for w in caught if issubclass(w.category, UserWarning)] == []
+
+
 def test_real_sdk_slow_drip_server_is_stopped_by_total_timeout() -> None:
     """AC-REC-05, REC-08: slow 1-byte-at-a-time server is stopped promptly by asyncio.timeout."""
     stop_event = threading.Event()
@@ -845,8 +998,6 @@ def test_real_sdk_slow_drip_server_is_stopped_by_total_timeout() -> None:
                 model="test-model",
                 http_options=types.HttpOptions(base_url=server_url),
                 total_timeout_seconds=0.5,
-                min_attempt_seconds=0.1,
-                connect_timeout_seconds=2.0,
             )
             start = time.monotonic()
             with pytest.raises(AiTimeoutError) as exc_info:

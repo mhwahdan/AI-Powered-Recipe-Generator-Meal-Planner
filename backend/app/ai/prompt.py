@@ -89,7 +89,7 @@ def validate_and_filter_recipes(
 
     try:
         parsed = json.loads(raw_text)
-    except json.JSONDecodeError:
+    except Exception:
         parsed = None
 
     if not isinstance(parsed, dict):
