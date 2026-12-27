@@ -240,25 +240,94 @@ def test_ac_plan_10_signed_in_seven_operations_match_contract_end_to_end(
             )
 
 
-def test_plan_18_page_returns_failure_when_either_upstream_request_fails(
+def test_plan_18_page_job_finishing_between_reads_never_hides_both(
     test_redis_url: str,
     test_auth_url: str,
     redis_cleanup: tuple[redis.Redis, list[str]],
 ) -> None:
-    """PLAN-18: if either /api/meal-plans or /api/jobs/active fails, return that failure."""
+    """PLAN-18: if an active job finishes between the two reads, the response keeps both."""
     _raw_redis, tokens = redis_cleanup
-    err_body = {"code": "service_unavailable", "message": SERVICE_UNAVAILABLE_MESSAGE, "fields": []}
-    plans_ok = {"items": [], "page": 1, "page_size": 20, "total": 0}
-    mode = {"fail": "plans"}
+    contract = load_bff_contract()
+    job_id = str(uuid.uuid4())
+    plan_id = str(uuid.uuid4())
+    job_obj = {
+        "id": job_id,
+        "status": "running",
+        "meal_plan_id": None,
+        "error": None,
+        "created_at": "2026-01-01T12:00:00Z",
+    }
+    plan_summary = {
+        "id": plan_id,
+        "title": "Week Plan",
+        "dietary_preferences": ["vegan"],
+        "servings": 2,
+        "created_at": "2026-01-01T12:00:05Z",
+    }
+    state = {"finished": False}
 
     def handler(
         _m: str, req_path: str, _b: bytes, _auth: str | None
     ) -> tuple[int, bytes, dict[str, str]]:
         path_only = req_path.split("?", 1)[0]
-        if path_only == "/api/meal-plans" and mode["fail"] == "plans":
-            return (503, json.dumps(err_body).encode("utf-8"), dict(INTERNAL_HEADERS))
+        if path_only == "/api/jobs/active":
+            job_payload = {"job": None if state["finished"] else job_obj}
+            state["finished"] = True
+            return (200, json.dumps(job_payload).encode("utf-8"), dict(INTERNAL_HEADERS))
         if path_only == "/api/meal-plans":
-            return (200, json.dumps(plans_ok).encode("utf-8"), dict(INTERNAL_HEADERS))
+            plans = [plan_summary] if state["finished"] else []
+            state["finished"] = True
+            plans_payload = {"items": plans, "page": 1, "page_size": 20, "total": len(plans)}
+            return (200, json.dumps(plans_payload).encode("utf-8"), dict(INTERNAL_HEADERS))
+        return (404, b'{"code":"not_found","message":"Not found.","fields":[]}', {})
+
+    with stub_core_api(handler) as stub_api:
+        app = create_bff_app(
+            settings=make_bff_settings(
+                redis_url=test_redis_url, api_url=stub_api.url, auth_url=test_auth_url
+            )
+        )
+        with TestClient(app) as client:
+            token, _user = register_session(client, tokens)
+            stub_api.reset_requests()
+
+            res = client.get("/bff/meal-plans", headers=cookie_headers(token))
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert_matches_schema(
+        contract,
+        get_response_schema(contract, "/bff/meal-plans", "get", 200),
+        body,
+    )
+    assert [r[1].split("?", 1)[0] for r in stub_api.requests] == [
+        "/api/jobs/active",
+        "/api/meal-plans",
+    ]
+    assert body["active_job"] is not None
+    assert body["active_job"]["id"] == job_id
+    assert body["plans"]["total"] == 1
+    assert body["plans"]["items"][0]["id"] == plan_id
+
+
+def test_plan_18_page_returns_failure_when_either_upstream_request_fails(
+    test_redis_url: str,
+    test_auth_url: str,
+    redis_cleanup: tuple[redis.Redis, list[str]],
+) -> None:
+    """PLAN-18: if either /api/jobs/active or /api/meal-plans fails, return that failure."""
+    _raw_redis, tokens = redis_cleanup
+    err_body = {"code": "service_unavailable", "message": SERVICE_UNAVAILABLE_MESSAGE, "fields": []}
+    mode = {"fail": "job"}
+
+    def handler(
+        _m: str, req_path: str, _b: bytes, _auth: str | None
+    ) -> tuple[int, bytes, dict[str, str]]:
+        path_only = req_path.split("?", 1)[0]
+        if path_only == "/api/jobs/active" and mode["fail"] == "job":
+            return (503, json.dumps(err_body).encode("utf-8"), dict(INTERNAL_HEADERS))
+        if path_only == "/api/jobs/active":
+            return (200, json.dumps({"job": None}).encode("utf-8"), dict(INTERNAL_HEADERS))
         return (503, json.dumps(err_body).encode("utf-8"), dict(INTERNAL_HEADERS))
 
     with stub_core_api(handler) as stub_api:
@@ -271,21 +340,21 @@ def test_plan_18_page_returns_failure_when_either_upstream_request_fails(
             token, _user = register_session(client, tokens)
             stub_api.reset_requests()
 
-            res_plans_fail = client.get("/bff/meal-plans", headers=cookie_headers(token))
-            assert res_plans_fail.status_code == 503
-            assert res_plans_fail.json() == err_body
-            assert_no_internal_headers(res_plans_fail.headers)
-            assert [r[1].split("?", 1)[0] for r in stub_api.requests] == ["/api/meal-plans"]
-
-            mode["fail"] = "job"
-            stub_api.reset_requests()
             res_job_fail = client.get("/bff/meal-plans", headers=cookie_headers(token))
             assert res_job_fail.status_code == 503
             assert res_job_fail.json() == err_body
             assert_no_internal_headers(res_job_fail.headers)
+            assert [r[1].split("?", 1)[0] for r in stub_api.requests] == ["/api/jobs/active"]
+
+            mode["fail"] = "plans"
+            stub_api.reset_requests()
+            res_plans_fail = client.get("/bff/meal-plans", headers=cookie_headers(token))
+            assert res_plans_fail.status_code == 503
+            assert res_plans_fail.json() == err_body
+            assert_no_internal_headers(res_plans_fail.headers)
             assert [r[1].split("?", 1)[0] for r in stub_api.requests] == [
-                "/api/meal-plans",
                 "/api/jobs/active",
+                "/api/meal-plans",
             ]
 
 
