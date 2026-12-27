@@ -12,7 +12,7 @@ from app.shared.schemas import (
     _clean_text,
 )
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 class AiError(Exception):
