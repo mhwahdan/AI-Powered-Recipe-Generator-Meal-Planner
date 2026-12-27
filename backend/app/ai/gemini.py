@@ -107,45 +107,20 @@ def _log_attempt(
     diet: Diet | None = None,
 ) -> None:
     input_tokens, output_tokens, thought_tokens, total_tokens = tokens
-    if reason is not None and diet is not None:
-        logger.info(
-            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
-            "thought_tokens=%s total_tokens=%s outcome=%s reason=%s diet=%s",
-            model,
-            duration_ms,
-            input_tokens,
-            output_tokens,
-            thought_tokens,
-            total_tokens,
-            outcome,
-            reason.value,
-            diet.value,
-        )
-    elif reason is not None:
-        logger.info(
-            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
-            "thought_tokens=%s total_tokens=%s outcome=%s reason=%s",
-            model,
-            duration_ms,
-            input_tokens,
-            output_tokens,
-            thought_tokens,
-            total_tokens,
-            outcome,
-            reason.value,
-        )
-    else:
-        logger.info(
-            "Gemini call model=%s duration_ms=%d input_tokens=%s output_tokens=%s "
-            "thought_tokens=%s total_tokens=%s outcome=%s",
-            model,
-            duration_ms,
-            input_tokens,
-            output_tokens,
-            thought_tokens,
-            total_tokens,
-            outcome,
-        )
+    parts = [
+        f"Gemini call model={model}",
+        f"duration_ms={duration_ms}",
+        f"input_tokens={input_tokens}",
+        f"output_tokens={output_tokens}",
+        f"thought_tokens={thought_tokens}",
+        f"total_tokens={total_tokens}",
+        f"outcome={outcome}",
+    ]
+    if reason is not None:
+        parts.append(f"reason={reason.value}")
+        if diet is not None:
+            parts.append(f"diet={diet.value}")
+    logger.info("%s", " ".join(parts))
 
 
 def _classify_sdk_error(exc: Exception, *, time_left: float) -> _ErrorDecision:

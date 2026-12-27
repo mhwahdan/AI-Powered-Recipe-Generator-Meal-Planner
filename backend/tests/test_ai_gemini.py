@@ -1968,3 +1968,54 @@ def test_refusal_reason_is_never_exposed_in_api_or_job_error() -> None:
     for text_value in (app_error.message, job_error.message):
         for forbidden in ("reason", "dietary", "vegan"):
             assert forbidden not in text_value.lower()
+
+
+def test_gemini_call_log_line_matches_exact_format(caplog: pytest.LogCaptureFixture) -> None:
+    """AC-REC-06, REC-09: _log_attempt emits exact main format with optional reason and diet."""
+    clock = _FakeClock()
+    ok_client = _FakeClient([_make_interaction([_valid_recipe_dict()])], clock=clock)
+    ok_gen = GeminiRecipeGenerator(
+        api_key="FAKE-FORMAT-KEY",
+        model="test-model",
+        client_factory=lambda: ok_client,
+        clock=clock,
+    )
+    with caplog.at_level(logging.INFO, logger="app.ai.gemini"):
+        asyncio.run(ok_gen.generate_recipes(GenerateRecipesRequest(ingredients=["lentils"])))
+
+    ok_lines = [r.getMessage() for r in caplog.records if r.name == "app.ai.gemini"]
+    assert ok_lines == [
+        "Gemini call model=test-model duration_ms=0 input_tokens=12 "
+        "output_tokens=34 thought_tokens=5 total_tokens=51 outcome=ok"
+    ]
+
+    caplog.clear()
+    _exc_empty, empty_line = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(status="completed", output_text=""),
+        meal_plan_request=GenerateMealPlanRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert empty_line == (
+        "Gemini call model=test-model duration_ms=0 input_tokens=None "
+        "output_tokens=None thought_tokens=None total_tokens=None "
+        "outcome=invalid_response reason=empty"
+    )
+
+    caplog.clear()
+    _exc_diet, diet_line = _run_generator_expecting_invalid(
+        interaction=_FakeInteraction(
+            status="completed",
+            output_text=_valid_plan_payload(
+                meals=_valid_plan_meals(
+                    override={(1, "breakfast"): {"main_ingredients": ["chicken"]}}
+                )
+            ),
+        ),
+        meal_plan_request=GenerateMealPlanRequest(dietary_preferences=[Diet.VEGAN]),
+        caplog=caplog,
+    )
+    assert diet_line == (
+        "Gemini call model=test-model duration_ms=0 input_tokens=None "
+        "output_tokens=None thought_tokens=None total_tokens=None "
+        "outcome=invalid_response reason=dietary diet=vegan"
+    )
