@@ -1,3 +1,18 @@
+from app.domain.jobs import (
+    MEAL_PLAN_JOB_FUNC,
+    MEAL_PLAN_QUEUE_NAME,
+    RQ_FAILURE_TTL_SECONDS,
+    RQ_JOB_TIMEOUT_SECONDS,
+    RQ_RESULT_TTL_SECONDS,
+    JobInProgressError,
+    JobNotFoundError,
+    JobQueueUnavailableError,
+    execute_meal_plan_job,
+    get_active_job,
+    get_job,
+    mark_job_failed_safely,
+    start_meal_plan_job,
+)
 from app.domain.recipes import (
     RecipeNotFoundError,
     delete_recipe,
@@ -7,9 +22,22 @@ from app.domain.recipes import (
 )
 
 __all__ = [
+    "MEAL_PLAN_JOB_FUNC",
+    "MEAL_PLAN_QUEUE_NAME",
+    "RQ_FAILURE_TTL_SECONDS",
+    "RQ_JOB_TIMEOUT_SECONDS",
+    "RQ_RESULT_TTL_SECONDS",
+    "JobInProgressError",
+    "JobNotFoundError",
+    "JobQueueUnavailableError",
     "RecipeNotFoundError",
     "delete_recipe",
+    "execute_meal_plan_job",
+    "get_active_job",
+    "get_job",
     "get_recipe",
     "list_recipes",
+    "mark_job_failed_safely",
     "save_recipe",
+    "start_meal_plan_job",
 ]
