@@ -68,7 +68,7 @@ paths:
   /api/recipes/generate:
     post:
       operationId: generateRecipes
-      x-spec-status: draft
+      x-spec-status: ready
       tags: [recipes]
       summary: Generate recipes without saving them
       requestBody:

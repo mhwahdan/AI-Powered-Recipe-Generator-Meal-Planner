@@ -17,6 +17,7 @@ from sqlalchemy.engine import URL
 from app.api.main import app as default_app
 from app.api.main import create_app
 from app.api.settings import (
+    DEFAULT_GEMINI_MODEL,
     DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS,
     DEFAULT_JWKS_TIMEOUT_SECONDS,
     ApiSettings,
@@ -382,10 +383,19 @@ def test_api_settings_loads_env_and_redacts_secrets() -> None:
     assert DEFAULT_JWKS_TIMEOUT_SECONDS == 3.0
     assert settings.jwks_timeout_seconds == DEFAULT_JWKS_TIMEOUT_SECONDS
     assert settings.health_check_timeout_seconds == DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS
+    assert settings.gemini_model == DEFAULT_GEMINI_MODEL
     assert placeholder_key not in repr(settings)
     assert placeholder_key not in str(settings)
     assert db_password not in repr(settings)
     assert db_password not in str(settings)
+
+    assert get_api_settings({}).gemini_model == DEFAULT_GEMINI_MODEL
+    assert get_api_settings({"GEMINI_MODEL": "   "}).gemini_model == DEFAULT_GEMINI_MODEL
+    assert get_api_settings({"GEMINI_MODEL": "  custom-model  "}).gemini_model == "custom-model"
+    assert ApiSettings(database=settings.database, gemini_model="   ").gemini_model == (
+        DEFAULT_GEMINI_MODEL
+    )
+    assert ApiSettings(database=settings.database, gemini_api_key="   ").sample_mode is True
 
     ignored_settings = get_api_settings({"DB_HEALTH_CHECK_TIMEOUT": "99"})
     assert ignored_settings.health_check_timeout_seconds == DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS
@@ -413,6 +423,7 @@ def test_default_app_uses_sample_mode_from_isolated_env() -> None:
         "APP_DB_PASSWORD",
         "DB_CONNECT_TIMEOUT",
         "GEMINI_API_KEY",
+        "GEMINI_MODEL",
     ):
         assert var not in os.environ
 
@@ -433,6 +444,7 @@ def test_pytest_ignores_polluted_host_env_and_preserves_test_database_url() -> N
             "DB_CONNECT_TIMEOUT": "bad",
             "DB_HEALTH_CHECK_TIMEOUT": "x",
             "GEMINI_API_KEY": "example-host-gemini-placeholder",
+            "GEMINI_MODEL": "polluted-model",
             "TEST_DATABASE_URL": test_db_url,
         }
     )

@@ -97,6 +97,11 @@ def test_compose_secrets_and_env_isolation() -> None:
     ]
     assert gemini_services == ["api"]
 
+    gemini_model_services = [
+        name for name, cfg in services.items() if "GEMINI_MODEL" in cfg.get("environment", {})
+    ]
+    assert gemini_model_services == ["api"]
+
     bff_env = services["bff"]["environment"]
     forbidden_bff_vars = {
         "POSTGRES_PASSWORD",
@@ -105,6 +110,7 @@ def test_compose_secrets_and_env_isolation() -> None:
         "DATABASE_URL",
         "AUTH_KEY_FILE",
         "GEMINI_API_KEY",
+        "GEMINI_MODEL",
         "GOTRUE_JWT_KEYS",
         "GOTRUE_JWT_SECRET",
     }
