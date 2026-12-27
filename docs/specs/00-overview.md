@@ -153,6 +153,7 @@ Accounts belong to Supabase Auth, in the schema `auth`. Tables marked "user" hav
 | 409 | `recipe_in_use` | Recipe is used in a meal plan |
 | 409 | `job_in_progress` | A meal plan is already being generated |
 | 422 | `validation_error` | Input is invalid |
+| 429 | `daily_limit_reached` | The user reached their daily generation limit |
 | 500 | `internal_error` | Unexpected failure |
 | 502 | `ai_invalid_response` | Gemini's answer was unusable |
 | 503 | `ai_unavailable` | Gemini is down or over its quota |

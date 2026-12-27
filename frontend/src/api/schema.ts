@@ -352,6 +352,8 @@ export interface components {
             servings: number;
             /** @default 3 */
             count: number;
+            /** @default false */
+            fresh: boolean;
         };
         Ingredient: {
             name: string;
@@ -553,6 +555,15 @@ export interface components {
         };
         /** @description Invalid input (`validation_error`) */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Daily generation limit reached (`daily_limit_reached`) */
+        DailyLimitReached: {
             headers: {
                 [name: string]: unknown;
             };
@@ -774,6 +785,7 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["OriginMismatch"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["DailyLimitReached"];
             502: components["responses"]["AiInvalidResponse"];
             503: components["responses"]["AiUnavailable"];
             504: components["responses"]["AiTimeout"];
@@ -977,6 +989,7 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["DailyLimitReached"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -1104,6 +1117,7 @@ export interface operations {
             403: components["responses"]["OriginMismatch"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["DailyLimitReached"];
             502: components["responses"]["AiInvalidResponse"];
             503: components["responses"]["AiUnavailable"];
             504: components["responses"]["AiTimeout"];
