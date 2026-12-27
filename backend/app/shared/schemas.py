@@ -1,6 +1,8 @@
+import unicodedata
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import (
@@ -15,6 +17,8 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 
 SERVICE_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again."
 DEMO_EMAIL = "demo@example.com"
+THEMEALDB_HOST = "www.themealdb.com"
+MAX_INSPIRATION_ITEMS = 3
 
 
 class FieldError(BaseModel):
@@ -74,6 +78,47 @@ def _dedupe_diets(value: list[Diet]) -> list[Diet]:
     return list(dict.fromkeys(value))
 
 
+def validate_inspiration_url(value: object) -> object:
+    """Validate that an inspiration link uses https://www.themealdb.com/ with no tricks."""
+    if not isinstance(value, str):
+        return value
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("URL must be valid UTF-8.") from None
+    if (
+        not value
+        or "\\" in value
+        or any(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in value)
+    ):
+        raise ValueError("URL must be on https://www.themealdb.com/.")
+    parts = urlsplit(value)
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError("URL must be on https://www.themealdb.com/.") from None
+    if (
+        parts.scheme != "https"
+        or parts.hostname != THEMEALDB_HOST
+        or parts.username is not None
+        or parts.password is not None
+        or port is not None
+        or parts.netloc.lower() != THEMEALDB_HOST
+    ):
+        raise ValueError("URL must be on https://www.themealdb.com/.")
+    return value
+
+
+class Inspiration(BaseModel):
+    source_id: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=50)]
+    title: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=200)]
+    url: Annotated[
+        str,
+        BeforeValidator(validate_inspiration_url),
+        Field(min_length=1, max_length=500),
+    ]
+
+
 class Ingredient(BaseModel):
     name: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=100)]
     quantity: Annotated[str, BeforeValidator(_clean_text), Field(max_length=60)] | None
@@ -90,6 +135,9 @@ class RecipeContent(BaseModel):
     dietary_tags: Annotated[list[Diet], AfterValidator(_dedupe_diets)]
     servings: Annotated[int, Field(strict=True, ge=1, le=12)]
     total_minutes: Annotated[int, Field(strict=True, ge=1, le=10080)] | None
+    inspired_by: Annotated[list[Inspiration], Field(max_length=MAX_INSPIRATION_ITEMS)] = Field(
+        default_factory=list
+    )
 
 
 class GenerateRecipesRequest(BaseModel):
@@ -124,6 +172,7 @@ class GenerateRecipesRequest(BaseModel):
 
 class GeneratedRecipes(BaseModel):
     recipes: list[RecipeContent]
+    inspired_by: Annotated[list[Inspiration], Field(max_length=MAX_INSPIRATION_ITEMS)]
 
 
 class RatingInput(BaseModel):
@@ -142,6 +191,7 @@ class Rating(BaseModel):
 
 class Recipe(RecipeContent):
     id: UUID
+    inspired_by: Annotated[list[Inspiration], Field(max_length=MAX_INSPIRATION_ITEMS)]
     rating: Rating | None
     created_at: datetime
 

@@ -1062,3 +1062,209 @@ def test_list_recipes_page_size_counts_recipes_not_joined_ingredient_rows(
                     assert item["ingredients"] == expected_ingredients
 
     assert seen_ids == expected_ids
+
+
+def test_save_and_read_recipe_round_trips_inspired_by_and_defaults_empty(
+    db_engine: Engine,
+    test_database_url: URL,
+) -> None:
+    """MCP-10: saving with inspired_by round-trips on GET/list; omitting it defaults to []."""
+    key = _TestKey()
+    user_id = uuid.uuid4()
+    inspired = [
+        {
+            "source_id": "52772",
+            "title": "Test Chicken Casserole",
+            "url": "https://www.themealdb.com/meal/52772",
+        },
+        {
+            "source_id": "52773",
+            "title": "Mixed Case Valid Link",
+            "url": "HTTPS://WWW.THEMEALDB.COM/meal/52773",
+        },
+        {
+            "source_id": "52774",
+            "title": "Third Dish",
+            "url": "https://www.themealdb.com/meal/52774",
+        },
+    ]
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        headers = key.bearer_header(user_id)
+        with TestClient(app) as client:
+            without = client.post("/api/recipes", headers=headers, json=_sample_recipe_payload())
+            assert without.status_code == 201
+            assert without.json()["inspired_by"] == []
+
+            with_links_payload = {**_sample_recipe_payload(), "inspired_by": inspired}
+            with_links = client.post("/api/recipes", headers=headers, json=with_links_payload)
+            assert with_links.status_code == 201
+            saved = with_links.json()
+            assert saved["inspired_by"] == inspired
+
+            fetched = client.get(f"/api/recipes/{saved['id']}", headers=headers)
+            assert fetched.status_code == 200
+            assert fetched.json()["inspired_by"] == inspired
+
+            listed = client.get("/api/recipes", headers=headers)
+            assert listed.status_code == 200
+            by_id = {item["id"]: item for item in listed.json()["items"]}
+            assert by_id[saved["id"]]["inspired_by"] == inspired
+            assert by_id[without.json()["id"]]["inspired_by"] == []
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://www.themealdb.com.evil.example/meal/52772",
+        "https://www.themealdb.com@evil.example/meal/52772",
+        "https://user@www.themealdb.com/meal/52772",
+        "https://user:pass@www.themealdb.com/meal/52772",
+        "https://@www.themealdb.com/meal/52772",
+        "https://www.themealdb.com:443/meal/52772",
+        "https://www.themealdb.com:8443/meal/52772",
+        "https://www.themealdb.com:/meal/52772",
+        "http://www.themealdb.com/meal/52772",
+        "HTTP://www.themealdb.com/meal/52772",
+        "https://themealdb.com/meal/52772",
+        "https://sub.www.themealdb.com/meal/52772",
+        "//www.themealdb.com/meal/52772",
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        " https://www.themealdb.com/meal/52772",
+        "https://www.themealdb.com/meal/52772 ",
+        "https://www.themealdb.com/meal/52 772",
+        "https://www.themealdb.com/meal/52772\n",
+        "\thttps://www.themealdb.com/meal/52772",
+        "https://www.themealdb.com/meal/52772\x00",
+        "https://www.themealdb.com/meal/52772\x1b",
+        "https://www.themealdb.com\\@evil.example/meal/52772",
+        "https://WWW.THEMEALDB.COM.evil.example/meal/52772",
+    ],
+)
+def test_save_recipe_rejects_disallowed_inspiration_urls(
+    db_engine: Engine,
+    test_database_url: URL,
+    bad_url: str,
+) -> None:
+    """AC-MCP-05, MCP-10: only clean https://www.themealdb.com/ links are accepted."""
+    key = _TestKey()
+    payload = {
+        **_sample_recipe_payload(),
+        "inspired_by": [
+            {
+                "source_id": "52772",
+                "title": "Trick Dish",
+                "url": bad_url,
+            }
+        ],
+    }
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/recipes",
+                headers=key.bearer_header(uuid.uuid4()),
+                json=payload,
+            )
+
+    body = _assert_error(resp, status_code=422, code="validation_error")
+    assert "inspired_by.0.url" in {entry["field"] for entry in body["fields"]}
+
+
+@pytest.mark.parametrize(
+    ("inspired_by", "expected_field"),
+    [
+        (
+            [
+                {
+                    "source_id": str(i),
+                    "title": f"Dish {i}",
+                    "url": f"https://www.themealdb.com/meal/{i}",
+                }
+                for i in range(4)
+            ],
+            "inspired_by",
+        ),
+        (
+            [
+                {
+                    "source_id": "   ",
+                    "title": "Dish",
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.source_id",
+        ),
+        (
+            [
+                {
+                    "source_id": "1" * 51,
+                    "title": "Dish",
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.source_id",
+        ),
+        (
+            [
+                {
+                    "source_id": "1",
+                    "title": "  ",
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.title",
+        ),
+        (
+            [
+                {
+                    "source_id": "1",
+                    "title": "t" * 201,
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.title",
+        ),
+        (
+            [
+                {
+                    "source_id": "1\x00",
+                    "title": "Dish",
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.source_id",
+        ),
+        (
+            [
+                {
+                    "source_id": "1",
+                    "title": "bad\x00title",
+                    "url": "https://www.themealdb.com/meal/1",
+                }
+            ],
+            "inspired_by.0.title",
+        ),
+    ],
+)
+def test_save_recipe_rejects_invalid_inspiration_items(
+    db_engine: Engine,
+    test_database_url: URL,
+    inspired_by: list[dict[str, Any]],
+    expected_field: str,
+) -> None:
+    """MCP-10: inspired_by enforces max 3 items and valid source_id/title fields."""
+    key = _TestKey()
+    payload = {**_sample_recipe_payload(), "inspired_by": inspired_by}
+    with fake_jwks_server([key.public_jwk()]) as jwks:
+        app = create_app(settings=_make_settings(jwks.url, test_database_url), db_engine=db_engine)
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/recipes",
+                headers=key.bearer_header(uuid.uuid4()),
+                json=payload,
+            )
+
+    body = _assert_error(resp, status_code=422, code="validation_error")
+    assert expected_field in {entry["field"] for entry in body["fields"]}

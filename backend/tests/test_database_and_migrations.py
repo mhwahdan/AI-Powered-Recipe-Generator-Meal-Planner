@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 
@@ -225,6 +226,7 @@ def test_recipes_migration_schema_constraints_and_index(empty_database_url: URL)
                 "dietary_tags": ("ARRAY", None, "NO"),
                 "servings": ("integer", None, "NO"),
                 "total_minutes": ("integer", None, "YES"),
+                "inspired_by": ("json", None, "NO"),
                 "created_at": ("timestamp with time zone", None, "NO"),
             }
 
@@ -959,6 +961,126 @@ def test_ratings_migration_up_and_down_with_existing_recipes(empty_database_url:
         upgrade_database(empty_database_url, "0004_ratings_table")
         assert _get_current_revision(engine) == "0004_ratings_table"
         assert "ratings" in _get_app_tables(engine)
+    finally:
+        engine.dispose()
+
+
+def test_inspired_by_migration_up_and_down_with_existing_recipes(
+    empty_database_url: URL,
+) -> None:
+    """GEN-09, MCP-10: 0005 adds inspired_by default [] and rolls back cleanly with data."""
+    from app.domain.recipes import get_recipe
+
+    upgrade_database(empty_database_url, "0004_ratings_table")
+    engine = create_db_engine(database_url=empty_database_url)
+    try:
+        user_id = uuid.uuid4()
+        existing_id = uuid.uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipes
+                        (id, user_id, title, instructions, dietary_tags, servings, created_at)
+                    VALUES (:rid, :uid, 'Before 0005', 'Cook.', ARRAY['vegan']::text[], 2, NOW())
+                    """
+                ),
+                {"rid": existing_id, "uid": user_id},
+            )
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipe_ingredients (recipe_id, position, name, quantity)
+                    VALUES (:rid, 1, 'tomato', '2')
+                    """
+                ),
+                {"rid": existing_id},
+            )
+
+        upgrade_database(empty_database_url, "0005_recipe_inspired_by")
+        assert _get_current_revision(engine) == "0005_recipe_inspired_by"
+
+        with engine.connect() as connection:
+            col = connection.execute(
+                text(
+                    """
+                    SELECT data_type, is_nullable, column_default
+                    FROM information_schema.columns
+                    WHERE table_schema = :schema
+                      AND table_name = 'recipes'
+                      AND column_name = 'inspired_by'
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            ).one()
+            assert col[0] == "json"
+            assert col[1] == "NO"
+            assert col[2] is not None and "[]" in str(col[2])
+
+            raw_val = connection.execute(
+                text("SELECT inspired_by FROM app.recipes WHERE id = :rid"),
+                {"rid": existing_id},
+            ).scalar_one()
+            assert raw_val == []
+
+        with Session(engine) as session:
+            recipe = get_recipe(session, user_id=user_id, recipe_id=existing_id)
+            assert recipe.inspired_by == []
+
+        second_id = uuid.uuid4()
+        sample_item = [
+            {
+                "source_id": "52772",
+                "title": "Test Chicken Casserole",
+                "url": "https://www.themealdb.com/meal/52772",
+            }
+        ]
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO app.recipes
+                        (id, user_id, title, instructions, dietary_tags,
+                         servings, inspired_by, created_at)
+                    VALUES (:rid, :uid, 'After 0005', 'Bake.', ARRAY[]::text[],
+                            2, CAST(:inspired AS json), NOW())
+                    """
+                ),
+                {"rid": second_id, "uid": user_id, "inspired": json.dumps(sample_item)},
+            )
+
+        downgrade_database(empty_database_url, "0004_ratings_table")
+        assert _get_current_revision(engine) == "0004_ratings_table"
+        with engine.connect() as connection:
+            titles = list(
+                connection.execute(
+                    text("SELECT title FROM app.recipes ORDER BY title")
+                ).scalars().all()
+            )
+            has_col = connection.execute(
+                text(
+                    """
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = :schema
+                      AND table_name = 'recipes'
+                      AND column_name = 'inspired_by'
+                    """
+                ),
+                {"schema": APP_SCHEMA},
+            ).scalar_one()
+        assert titles == ["After 0005", "Before 0005"]
+        assert has_col == 0
+
+        upgrade_database(empty_database_url, "0005_recipe_inspired_by")
+        assert _get_current_revision(engine) == "0005_recipe_inspired_by"
+        with engine.connect() as connection:
+            values = list(
+                connection.execute(
+                    text("SELECT inspired_by FROM app.recipes ORDER BY title")
+                ).scalars().all()
+            )
+        assert values == [[], []]
     finally:
         engine.dispose()
 

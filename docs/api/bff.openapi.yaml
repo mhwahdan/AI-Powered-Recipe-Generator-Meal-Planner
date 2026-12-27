@@ -592,6 +592,13 @@ components:
           type: [string, "null"]
           maxLength: 60
           examples: [2 slices]
+    Inspiration:
+      type: object
+      required: [source_id, title, url]
+      properties:
+        source_id: { type: string, minLength: 1, maxLength: 50 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, minLength: 1, maxLength: 500 }
     RecipeContent:
       type: object
       required: [title, instructions, ingredients, dietary_tags, servings, total_minutes]
@@ -608,13 +615,22 @@ components:
           items: { $ref: "#/components/schemas/Diet" }
         servings: { type: integer, minimum: 1, maximum: 12 }
         total_minutes: { type: [integer, "null"], minimum: 1, maximum: 10080 }
+        inspired_by:
+          type: array
+          maxItems: 3
+          default: []
+          items: { $ref: "#/components/schemas/Inspiration" }
     GeneratedRecipes:
       type: object
-      required: [recipes]
+      required: [recipes, inspired_by]
       properties:
         recipes:
           type: array
           items: { $ref: "#/components/schemas/RecipeContent" }
+        inspired_by:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/Inspiration" }
     Rating:
       type: object
       required: [stars, comment, updated_at]
@@ -624,7 +640,7 @@ components:
         updated_at: { type: string, format: date-time }
     Recipe:
       type: object
-      required: [id, title, instructions, ingredients, dietary_tags, servings, total_minutes, rating, created_at]
+      required: [id, title, instructions, ingredients, dietary_tags, servings, total_minutes, inspired_by, rating, created_at]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
@@ -637,6 +653,10 @@ components:
           items: { $ref: "#/components/schemas/Diet" }
         servings: { type: integer }
         total_minutes: { type: [integer, "null"] }
+        inspired_by:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/Inspiration" }
         rating:
           description: Always null until step 4.
           anyOf:
