@@ -108,7 +108,8 @@ class _FakePlanGenerator:
         self._error = error
         self._on_call = on_call
 
-    async def generate_recipes(self, request: Any) -> Any:
+    async def generate_recipes(self, request: Any, inspiration: Any = ()) -> Any:
+        _ = inspiration
         raise NotImplementedError
 
     async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:

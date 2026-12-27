@@ -81,7 +81,12 @@ class _TrackingGenerator:
         self._lock = threading.Lock()
         self.recipe_calls: list[GenerateRecipesRequest | MealRecipeRequest] = []
 
-    async def generate_recipes(self, request: GenerateRecipesRequest | MealRecipeRequest) -> Any:
+    async def generate_recipes(
+        self,
+        request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Any = (),
+    ) -> Any:
+        _ = inspiration
         with self._lock:
             self.recipe_calls.append(request)
         if self._on_recipe_call is not None:

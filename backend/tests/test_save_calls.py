@@ -4,7 +4,7 @@ import socket
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -43,6 +43,7 @@ from app.api.settings import (
 from app.bff.main import create_app as create_bff_app
 from app.bff.sessions import session_key
 from app.db.settings import DatabaseSettings
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -123,7 +124,9 @@ class _FakeGenerator:
     async def generate_recipes(
         self,
         request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]:
+        _ = inspiration
         with self._lock:
             self.recipe_calls.append(request)
             self._batch += 1
@@ -331,7 +334,10 @@ def test_save_03_api_settings_rejects_non_positive_or_non_int_limits(
 
 
 def _with_dietary_tags(body: dict[str, Any], tags: list[str]) -> dict[str, Any]:
-    return {"recipes": [{**recipe, "dietary_tags": list(tags)} for recipe in body["recipes"]]}
+    return {
+        **body,
+        "recipes": [{**recipe, "dietary_tags": list(tags)} for recipe in body["recipes"]],
+    }
 
 
 def test_ac_save_01_cache_hit_normalizes_ingredients_and_fresh_replaces(

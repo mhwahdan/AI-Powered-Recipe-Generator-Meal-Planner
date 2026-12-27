@@ -4,7 +4,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +29,7 @@ from app.bff.sessions import SessionData, session_key
 from app.bff.settings import DEFAULT_API_TIMEOUT_SECONDS, BffSettings
 from app.db.settings import DatabaseSettings
 from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -741,6 +742,7 @@ def test_ac_rec_12_strips_internal_headers_on_200_201_and_204(
     recipe_obj = {
         "id": recipe_id,
         **_SAMPLE_RECIPE_PAYLOAD,
+        "inspired_by": [],
         "rating": None,
         "created_at": "2026-01-01T12:00:00Z",
     }
@@ -873,8 +875,11 @@ class _BlockingGenerator:
         self._release = release
 
     async def generate_recipes(
-        self, request: GenerateRecipesRequest | MealRecipeRequest
+        self,
+        request: GenerateRecipesRequest | MealRecipeRequest,
+        inspiration: Sequence[SourceRecipe] = (),
     ) -> list[RecipeContent]:
+        _ = inspiration
         self._started.set()
         while not self._release.is_set():
             await asyncio.sleep(0.01)

@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import Sequence
 from typing import Any
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ from app.ai.interface import (
 from app.api.main import create_app
 from app.api.settings import ApiSettings
 from app.db.settings import DatabaseSettings
+from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -95,7 +97,8 @@ def test_generate_recipes_sample_mode_returns_valid_recipes() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body.keys()) == {"recipes"}
+    assert set(body.keys()) == {"recipes", "inspired_by"}
+    assert body["inspired_by"] == []
     recipes = body["recipes"]
     assert 1 <= len(recipes) <= 3
     for item in recipes:
@@ -193,9 +196,11 @@ def test_generate_recipes_maps_ai_errors_without_leaking_details(
 
     class _FailingGenerator:
         async def generate_recipes(
-            self, request: GenerateRecipesRequest | MealRecipeRequest
+            self,
+            request: GenerateRecipesRequest | MealRecipeRequest,
+            inspiration: Sequence[SourceRecipe] = (),
         ) -> list[RecipeContent]:
-            _ = request
+            _ = (request, inspiration)
             raise exc
 
         async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
@@ -314,9 +319,11 @@ def test_two_app_instances_share_nothing_for_generation() -> None:
     def _make_gen(label: str) -> Any:
         class _LabeledGenerator:
             async def generate_recipes(
-                self, request: GenerateRecipesRequest
+                self,
+                request: GenerateRecipesRequest,
+                inspiration: Sequence[SourceRecipe] = (),
             ) -> list[RecipeContent]:
-                _ = request
+                _ = (request, inspiration)
                 calls.append(label)
                 return [
                     RecipeContent(
@@ -405,9 +412,11 @@ def test_generate_recipes_endpoint_returns_null_quantity() -> None:
 
     class _NullQuantityGenerator:
         async def generate_recipes(
-            self, request: GenerateRecipesRequest | MealRecipeRequest
+            self,
+            request: GenerateRecipesRequest | MealRecipeRequest,
+            inspiration: Sequence[SourceRecipe] = (),
         ) -> list[RecipeContent]:
-            _ = request
+            _ = (request, inspiration)
             return [
                 RecipeContent.model_validate(
                     {

@@ -1,6 +1,8 @@
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from app.ai.interface import DEFAULT_GEMINI_MODEL as DEFAULT_GEMINI_MODEL
 from app.db.settings import DatabaseSettings, get_database_settings
@@ -15,6 +17,9 @@ DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS = 2.0
 DEFAULT_REDIS_GUARD_TIMEOUT_SECONDS = 0.5
 DEFAULT_DAILY_GENERATION_LIMIT = 40
 DEFAULT_DEMO_DAILY_GENERATION_LIMIT = 20
+DEFAULT_RECIPE_SEARCH_TIMEOUT_SECONDS = 6.0
+
+_HTTP_SCHEMES = frozenset({"http", "https"})
 
 
 def _validate_positive_int(name: str, value: object) -> None:
@@ -55,12 +60,28 @@ class ApiSettings:
     redis_guard_timeout_seconds: float = DEFAULT_REDIS_GUARD_TIMEOUT_SECONDS
     daily_generation_limit: int = DEFAULT_DAILY_GENERATION_LIMIT
     demo_daily_generation_limit: int = DEFAULT_DEMO_DAILY_GENERATION_LIMIT
+    recipe_tools_url: str = ""
+    recipe_search_timeout_seconds: float = DEFAULT_RECIPE_SEARCH_TIMEOUT_SECONDS
 
     def __post_init__(self) -> None:
         normalized_model = self.gemini_model.strip() or DEFAULT_GEMINI_MODEL
         object.__setattr__(self, "gemini_model", normalized_model)
         normalized_redis_url = self.redis_url.strip() or DEFAULT_REDIS_URL
         object.__setattr__(self, "redis_url", normalized_redis_url)
+        normalized_recipe_tools_url = self.recipe_tools_url.strip()
+        object.__setattr__(self, "recipe_tools_url", normalized_recipe_tools_url)
+        if normalized_recipe_tools_url:
+            parts = urlsplit(normalized_recipe_tools_url)
+            if parts.scheme not in _HTTP_SCHEMES or not parts.netloc or not parts.hostname:
+                raise ValueError("recipe_tools_url must be a valid http or https URL.")
+        if (
+            not math.isfinite(self.recipe_search_timeout_seconds)
+            or self.recipe_search_timeout_seconds <= 0
+        ):
+            raise ValueError(
+                "recipe_search_timeout_seconds must be positive, "
+                f"got {self.recipe_search_timeout_seconds}."
+            )
         if self.health_check_timeout_seconds <= 0:
             raise ValueError(
                 "health_check_timeout_seconds must be positive, "
@@ -89,7 +110,8 @@ class ApiSettings:
             f"auth_url={redact_url(self.auth_url)!r}, "
             f"redis_url={redact_url(self.redis_url)!r}, "
             f"daily_generation_limit={self.daily_generation_limit!r}, "
-            f"demo_daily_generation_limit={self.demo_daily_generation_limit!r})"
+            f"demo_daily_generation_limit={self.demo_daily_generation_limit!r}, "
+            f"recipe_tools_url={redact_url(self.recipe_tools_url)!r})"
         )
 
     @property
@@ -114,6 +136,7 @@ def get_api_settings(environ: Mapping[str, str] | None = None) -> ApiSettings:
     demo_daily_generation_limit = _parse_positive_int_env(
         env, "DEMO_DAILY_GENERATION_LIMIT", DEFAULT_DEMO_DAILY_GENERATION_LIMIT
     )
+    recipe_tools_url = env.get("RECIPE_TOOLS_URL", "").strip()
     return ApiSettings(
         database=database,
         gemini_api_key=gemini_api_key,
@@ -121,4 +144,5 @@ def get_api_settings(environ: Mapping[str, str] | None = None) -> ApiSettings:
         redis_url=redis_url,
         daily_generation_limit=daily_generation_limit,
         demo_daily_generation_limit=demo_daily_generation_limit,
+        recipe_tools_url=recipe_tools_url,
     )
