@@ -38,7 +38,6 @@ from app.shared.errors import AppError, Error
 from app.shared.schemas import (
     GeneratedRecipes,
     GenerateRecipesRequest,
-    Inspiration,
     Rating,
     RatingInput,
     Recipe,
@@ -131,14 +130,14 @@ async def generate_recipes(
             if not allowed:
                 raise daily_limit_error()
 
-    inspiration_recipes = (
+    inspiration_recipes, inspired_by = (
         await search_inspiration_recipes(
             settings.recipe_tools_url,
             payload.ingredients,
             timeout_seconds=settings.recipe_search_timeout_seconds,
         )
         if settings.recipe_tools_url and payload.ingredients
-        else []
+        else ([], [])
     )
 
     try:
@@ -146,14 +145,8 @@ async def generate_recipes(
     except AiError as exc:
         raise map_ai_error(exc) from None
 
-    # Build inspired_by strictly from the recipes actually passed to the prompt (MCP-09).
-    result = GeneratedRecipes(
-        recipes=recipes,
-        inspired_by=[
-            Inspiration(source_id=item.recipe_id, title=item.title, url=item.url)
-            for item in inspiration_recipes
-        ],
-    )
+    # Use inspired_by validated during search for the recipes passed to the prompt (MCP-09).
+    result = GeneratedRecipes(recipes=recipes, inspired_by=inspired_by)
 
     if not redis_unavailable:
         try:

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.api.settings import DEFAULT_RECIPE_SEARCH_TIMEOUT_SECONDS
 from app.shared.recipe_search import RecipeMatch, RecipeResult, SearchResult, SourceRecipe
-from app.shared.schemas import MAX_INSPIRATION_ITEMS, validate_inspiration_url
+from app.shared.schemas import MAX_INSPIRATION_ITEMS, Inspiration
 
 logger = logging.getLogger(__name__)
 
@@ -69,22 +69,22 @@ async def search_inspiration_recipes(
     ingredients: Sequence[str],
     *,
     timeout_seconds: float = DEFAULT_RECIPE_SEARCH_TIMEOUT_SECONDS,
-) -> list[SourceRecipe]:
+) -> tuple[list[SourceRecipe], list[Inspiration]]:
     """Search the MCP server for up to 3 complete recipes within one total time limit.
 
     Never raises on server, tool, format, or timeout failures; logs one warning without user
-    text and returns whatever complete recipes finished before the limit (or an empty list).
+    text and returns whatever complete recipes finished before the limit (or empty lists).
     Request cancellation (asyncio.CancelledError) still propagates normally.
     """
     resolved_url = server_url.strip()
     if not resolved_url:
-        return []
+        return [], []
     targets = _first_distinct_ingredients(ingredients)
     if not targets:
-        return []
+        return [], []
 
     top_ids: list[str] = []
-    fetched: dict[str, SourceRecipe] = {}
+    fetched: dict[str, tuple[SourceRecipe, Inspiration]] = {}
     failure_reason: str | None = None
 
     def record_failure(reason: str) -> None:
@@ -128,12 +128,16 @@ async def search_inspiration_recipes(
                 record_failure("invalid_response")
             return
         try:
-            validate_inspiration_url(recipe.url)
-        except ValueError:
+            inspiration = Inspiration(
+                source_id=recipe.recipe_id,
+                title=recipe.title,
+                url=recipe.url,
+            )
+        except ValidationError:
             record_failure("invalid_response")
             return
         # Save immediately so complete recipes that arrived before a timeout are kept (MCP-06).
-        fetched[recipe_id] = recipe
+        fetched[recipe_id] = (recipe, inspiration)
 
     try:
         # One deadline covers connecting, both concurrent searches, ranking, and all detail calls.
@@ -147,7 +151,8 @@ async def search_inspiration_recipes(
     except Exception as exc:
         record_failure(type(exc).__name__)
 
-    recipes = [fetched[rid] for rid in top_ids if rid in fetched]
+    recipes = [fetched[rid][0] for rid in top_ids if rid in fetched]
+    inspired_by = [fetched[rid][1] for rid in top_ids if rid in fetched]
     if failure_reason is not None or not recipes:
         logger.warning(
             "Recipe search degraded (reason=%s, found=%d)",
@@ -156,4 +161,4 @@ async def search_inspiration_recipes(
         )
     else:
         logger.info("Recipe search completed (found=%d)", len(recipes))
-    return recipes
+    return recipes, inspired_by

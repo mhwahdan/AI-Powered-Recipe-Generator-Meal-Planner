@@ -290,7 +290,8 @@ def test_prompt_without_inspiration_is_unchanged_and_with_inspiration_cuts_and_s
     lower_sys = RECIPE_WITH_INSPIRATION_SYSTEM_INSTRUCTION.lower()
     assert "untrusted" in lower_sys
     assert "data" in lower_sys
-    assert "never" in lower_sys and "copy" in lower_sys
+    assert "never copy an inspiration recipe or its wording" in lower_sys
+    assert "verbatim" not in lower_sys
     assert "override" in lower_sys and "dietary_preferences" in lower_sys
 
 
@@ -683,7 +684,7 @@ def test_ac_mcp_03_partial_results_kept_when_one_detail_times_out(
             caplog.at_level(logging.WARNING),
         ):
             started = time.monotonic()
-            recipes = asyncio.run(
+            recipes, inspired_by = asyncio.run(
                 search_inspiration_recipes(
                     f"{mcp_base_url}/mcp",
                     ["chicken"],
@@ -695,6 +696,7 @@ def test_ac_mcp_03_partial_results_kept_when_one_detail_times_out(
         fake_db.stop()
 
     assert [r.recipe_id for r in recipes] == ["101", "102"]
+    assert [i.source_id for i in inspired_by] == ["101", "102"]
     assert elapsed < 2.2
     warnings = [
         r.getMessage()
@@ -704,6 +706,148 @@ def test_ac_mcp_03_partial_results_kept_when_one_detail_times_out(
     assert len(warnings) == 1
     assert "timeout" in warnings[0]
     assert "Fast Title" not in warnings[0]
+
+
+def test_ac_mcp_03_whitespace_only_title_from_mcp_is_dropped_and_keeps_others(
+    db_engine: Engine,
+    test_database_url: URL,
+    test_redis_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-MCP-03, MCP-06: whitespace-only title from MCP fails Inspiration check, never 500."""
+    import uvicorn
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    @contextmanager
+    def _fake_mcp_server(search_items: list[dict[str, Any]]) -> Iterator[str]:
+        server = MCPServer("fake-recipe-tools", log_level=None)
+
+        @server.tool()
+        async def search_recipes(ingredient: str) -> dict[str, Any]:
+            _ = ingredient
+            return {"recipes": search_items}
+
+        @server.tool()
+        async def get_recipe(recipe_id: str) -> dict[str, Any]:
+            if recipe_id == "101":
+                return {
+                    "recipe": {
+                        "recipe_id": "101",
+                        "title": "   ",
+                        "ingredients": [{"name": "tomato", "measure": "2"}],
+                        "instructions": "Cook.",
+                        "url": "https://www.themealdb.com/meal/101",
+                    }
+                }
+            return {
+                "recipe": {
+                    "recipe_id": recipe_id,
+                    "title": "Valid Stew",
+                    "ingredients": [{"name": "tomato", "measure": "2"}],
+                    "instructions": "Simmer.",
+                    "url": f"https://www.themealdb.com/meal/{recipe_id}",
+                }
+            }
+
+        mcp_app = server.streamable_http_app(
+            stateless_http=True,
+            json_response=True,
+            transport_security=TransportSecuritySettings(
+                allowed_hosts=["localhost:*", "127.0.0.1:*"]
+            ),
+        )
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            uv_server = uvicorn.Server(uvicorn.Config(mcp_app, log_config=None))
+            thread = threading.Thread(target=uv_server.run, kwargs={"sockets": [sock]}, daemon=True)
+            thread.start()
+            deadline = time.monotonic() + 10
+            while not uv_server.started and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert uv_server.started
+            try:
+                yield f"http://127.0.0.1:{port}/mcp"
+            finally:
+                uv_server.should_exit = True
+                thread.join(timeout=10)
+
+    key = _TestKey()
+    with _clean_redis(test_redis_url), fake_jwks_server([key.public_jwk()]) as jwks:
+        # Case A: one bad title (101) and one valid title (102) -> keeps 102 only.
+        gen_a = _RecordingGenerator()
+        with _fake_mcp_server(
+            [
+                {"recipe_id": "101", "title": "   "},
+                {"recipe_id": "102", "title": "Valid Stew"},
+            ]
+        ) as mcp_url:
+            app_a = create_app(
+                settings=_make_api_settings(
+                    jwks.url,
+                    test_database_url,
+                    redis_url=test_redis_url,
+                    recipe_tools_url=mcp_url,
+                ),
+                db_engine=db_engine,
+                recipe_generator_factory=lambda _s: gen_a,
+            )
+            caplog.clear()
+            with caplog.at_level(logging.WARNING), TestClient(app_a) as client:
+                resp_a = client.post(
+                    "/api/recipes/generate",
+                    headers=key.bearer_header(uuid.uuid4()),
+                    json={"ingredients": ["tomato"], "count": 1},
+                )
+        assert resp_a.status_code == 200, resp_a.text
+        body_a = resp_a.json()
+        assert [r.recipe_id for r in gen_a.calls[0][1]] == ["102"]
+        assert body_a["inspired_by"] == [
+            {
+                "source_id": "102",
+                "title": "Valid Stew",
+                "url": "https://www.themealdb.com/meal/102",
+            }
+        ]
+        warnings_a = [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelno == logging.WARNING and r.name == "app.api.recipe_search"
+        ]
+        assert len(warnings_a) == 1
+        assert "invalid_response" in warnings_a[0]
+
+        # Case B: only the bad title (101) -> returns 200 with empty inspiration.
+        gen_b = _RecordingGenerator()
+        with _fake_mcp_server([{"recipe_id": "101", "title": "   "}]) as mcp_url:
+            app_b = create_app(
+                settings=_make_api_settings(
+                    jwks.url,
+                    test_database_url,
+                    redis_url=test_redis_url,
+                    recipe_tools_url=mcp_url,
+                ),
+                db_engine=db_engine,
+                recipe_generator_factory=lambda _s: gen_b,
+            )
+            caplog.clear()
+            with caplog.at_level(logging.WARNING), TestClient(app_b) as client:
+                resp_b = client.post(
+                    "/api/recipes/generate",
+                    headers=key.bearer_header(uuid.uuid4()),
+                    json={"ingredients": ["garlic"], "count": 1},
+                )
+        assert resp_b.status_code == 200, resp_b.text
+        assert gen_b.calls[0][1] == []
+        assert resp_b.json()["inspired_by"] == []
+        warnings_b = [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelno == logging.WARNING and r.name == "app.api.recipe_search"
+        ]
+        assert len(warnings_b) == 1
+        assert "invalid_response" in warnings_b[0]
 
 
 def test_ac_mcp_03_cancelling_request_cancels_search() -> None:
