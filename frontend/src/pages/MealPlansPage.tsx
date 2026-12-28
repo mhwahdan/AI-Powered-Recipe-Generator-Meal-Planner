@@ -48,7 +48,6 @@ export function MealPlansPage() {
   const page = parsePageParam(searchParams.get("page"));
 
   const [activeJob, setActiveJob] = useState<Job | null>(null);
-  const [lastSubmittedValues, setLastSubmittedValues] = useState<RecipeCriteriaValues | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [progressFocusCount, setProgressFocusCount] = useState(0);
 
@@ -227,7 +226,6 @@ export function MealPlansPage() {
       return false;
     }
     setInfoNotice(null);
-    setLastSubmittedValues(values);
     startMutation.mutate(values);
     return true;
   }
@@ -256,10 +254,10 @@ export function MealPlansPage() {
             {infoNotice ? <FormMessage variant="info">{infoNotice}</FormMessage> : null}
 
             <RecipeCriteriaForm
+              draftName="meal-plan"
               submitLabel="Generate meal plan"
               loadingLabel="Starting..."
               isSubmitting={startMutation.isPending}
-              initialValues={lastSubmittedValues ?? undefined}
               formError={formError}
               fieldErrors={fieldErrors}
               fieldRefs={fieldRefs}

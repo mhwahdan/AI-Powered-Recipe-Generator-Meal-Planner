@@ -35,6 +35,11 @@
 
 Sample recipes have fixed photo addresses, so sample mode never calls the search. The browser loads photos straight from TheMealDB, so they need internet access.
 
+## Requirements: switching pages
+
+- **KEEP-01** The values of both forms, and the generated recipes with their saved state, are still there when the user moves to another page of the app and comes back. A recipe that was saved can't be saved twice this way. If it is deleted, it can be saved again.
+- **KEEP-02** They are kept in the page's memory only. Signing out, an expired session or a reload clears them, so another user of the same browser never sees them. Leaving the Generate page during a generation still cancels it, and the form values stay.
+
 ## Data
 
 Migration `0006` adds `calories_per_serving` (integer, nullable, checked from 1 to 5,000) to `recipes` and `meal_plan_entries`. Migration `0007` adds `photo` (JSON, nullable) to `recipes`.
@@ -50,6 +55,7 @@ Migration `0006` adds `calories_per_serving` (integer, nullable, checked from 1 
 - **AC-NOTE-02** `[test]` Given two requests that differ only in their note, then they don't share a cached answer. (NOTE-04)
 - **AC-CAL-01** `[test]` Given an unusable estimate from Gemini, then the recipe is kept with null calories. (CAL-01)
 - **AC-CAL-02** `[test]` Given a plan, then each day has the sum of its three meals, or null when one is missing. (CAL-03)
+- **AC-KEEP-01** `[test]` Given filled-in forms and generated recipes, when I visit other pages and come back, then they are still there. After I sign out and in again, they are gone. (KEEP-01, KEEP-02)
 - **AC-IMG-01** `[test]` Given matches on TheMealDB, then a recipe gets the most similar dish that suits its diet, or no photo. (IMG-01, IMG-03)
 - **AC-IMG-02** `[test]` Given a photo address on another website, when I save a recipe with it, then I get `422`. (IMG-02)
 - **AC-IMG-03** `[test]` Given the search is down or slow, then I still get recipes, without photos, and at most 6 seconds are added. (IMG-04)

@@ -619,3 +619,56 @@ test("AC-NOTE-01, CAL-02, IMG-05: note is sent, calories and a similar dish are 
   await expect(plainCard.getByText("No photo of a similar dish")).toBeVisible();
   await expect(plainCard.getByText(/kcal/)).toHaveCount(0);
 });
+
+test("AC-KEEP-01: forms and results stay when switching pages and are cleared on sign-out", async ({
+  page,
+}) => {
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const notes = page.getByLabel("What would you like? (optional)");
+  const removeTomato = page.getByRole("button", { name: "Remove tomato" });
+  const resultsHeading = page.getByRole("heading", { name: "Generated recipes", level: 2 });
+  const firstCard = page.getByRole("article").first();
+  const viewSaved = firstCard.getByRole("link", { name: "View saved recipe" });
+  const savedIds: string[] = [];
+
+  await signInAsDemo(page);
+  try {
+    await page.getByLabel("Ingredients").fill("tomato");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByLabel("Vegetarian").check();
+    await notes.fill("Something quick");
+    await page.getByLabel("Servings").fill("4");
+    await page.getByRole("button", { name: "Generate recipes" }).click();
+    await expect(resultsHeading).toBeVisible();
+    const title = await firstCard.getByRole("heading", { level: 3 }).innerText();
+    await firstCard.getByRole("button", { name: /^Save / }).click();
+    await expect(viewSaved).toBeVisible();
+    savedIds.push(((await viewSaved.getAttribute("href")) ?? "").replace("/recipes/", ""));
+
+    await nav.getByRole("link", { name: "Meal plans" }).click();
+    await expect(page.getByRole("heading", { name: "Meal plans", level: 1 })).toBeVisible();
+    await expect(notes).toHaveValue("");
+    await notes.fill("A light week");
+
+    await nav.getByRole("link", { name: "Generate" }).click();
+    await expect(removeTomato).toBeVisible();
+    await expect(page.getByLabel("Vegetarian")).toBeChecked();
+    await expect(notes).toHaveValue("Something quick");
+    await expect(page.getByLabel("Servings")).toHaveValue("4");
+    await expect(resultsHeading).toBeVisible();
+    await expect(firstCard.getByRole("heading", { level: 3 })).toHaveText(title);
+    await expect(viewSaved).toBeVisible();
+
+    await nav.getByRole("link", { name: "Meal plans" }).click();
+    await expect(notes).toHaveValue("A light week");
+  } finally {
+    await deleteRecipes(page, savedIds);
+  }
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Try the demo account" }).click();
+  await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+  await expect(notes).toHaveValue("");
+  await expect(removeTomato).toHaveCount(0);
+  await expect(resultsHeading).toHaveCount(0);
+});

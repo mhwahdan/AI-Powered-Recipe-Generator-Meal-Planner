@@ -1,4 +1,4 @@
-import { type FormEvent, type RefObject, useMemo, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useMemo, useRef } from "react";
 
 import type { Diet } from "../api/recipes";
 import {
@@ -12,6 +12,7 @@ import {
   parseServings,
   validateNewIngredient,
 } from "../recipes/format";
+import { useDraftState } from "../hooks/useDraftState";
 import { Button } from "./Button";
 import { FormField } from "./FormField";
 import { FormMessage } from "./FormMessage";
@@ -19,12 +20,13 @@ import { IngredientListField } from "./IngredientListField";
 import styles from "./RecipeCriteriaForm.module.css";
 
 export interface RecipeCriteriaFormProps {
+  /** Separates the values kept for each page that uses this form. */
+  draftName: string;
   submitLabel: string;
   loadingLabel: string;
   isSubmitting: boolean;
   disabled?: boolean;
   statusMessage?: string;
-  initialValues?: RecipeCriteriaValues;
   formError: string | null;
   fieldErrors: Partial<Record<RecipeCriteriaField, string>>;
   fieldRefs: Record<RecipeCriteriaField, (element: HTMLElement | null) => void>;
@@ -34,12 +36,12 @@ export interface RecipeCriteriaFormProps {
 }
 
 export function RecipeCriteriaForm({
+  draftName,
   submitLabel,
   loadingLabel,
   isSubmitting,
   disabled = false,
   statusMessage,
-  initialValues,
   formError,
   fieldErrors,
   fieldRefs,
@@ -47,14 +49,13 @@ export function RecipeCriteriaForm({
   onFieldError,
   onSubmit,
 }: RecipeCriteriaFormProps) {
-  const [ingredientInput, setIngredientInput] = useState("");
-  const [ingredients, setIngredients] = useState<string[]>(() => initialValues?.ingredients ?? []);
-  const [preferences, setPreferences] = useState<Diet[]>(
-    () => initialValues?.dietary_preferences ?? [],
-  );
-  const [notes, setNotes] = useState(() => initialValues?.notes ?? "");
-  const [servingsInput, setServingsInput] = useState(() =>
-    String(initialValues?.servings ?? DEFAULT_SERVINGS),
+  const [ingredientInput, setIngredientInput] = useDraftState(`${draftName}.ingredientInput`, "");
+  const [ingredients, setIngredients] = useDraftState<string[]>(`${draftName}.ingredients`, []);
+  const [preferences, setPreferences] = useDraftState<Diet[]>(`${draftName}.preferences`, []);
+  const [notes, setNotes] = useDraftState(`${draftName}.notes`, "");
+  const [servingsInput, setServingsInput] = useDraftState(
+    `${draftName}.servings`,
+    String(DEFAULT_SERVINGS),
   );
 
   const ingredientInputRef = useRef<HTMLElement | null>(null);

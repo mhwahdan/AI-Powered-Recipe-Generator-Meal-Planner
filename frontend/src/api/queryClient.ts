@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { clearSessionOnAuthError, getBootstrapUser } from "./bootstrap";
+import { draftKeyPrefix } from "./cache";
 import { ApiError } from "./errors";
 
 type NotAuthenticatedHandler = () => void;
@@ -48,6 +49,8 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  // Drafts have no other copy, so they stay until the session ends or the page reloads.
+  client.setQueryDefaults(draftKeyPrefix, { gcTime: Infinity });
   return client;
 }
 
