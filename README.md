@@ -479,7 +479,7 @@ Each generation has one total time limit (**60 seconds** for recipes and meal re
 
 ### Real Gemini test results
 
-All main features were tried by hand with the real Gemini API: generating recipes, generating recipes inspired by TheMealDB, creating a weekly meal plan, and opening the full recipe of a planned meal. In testing weekly meal plans with the default model (`gemini-3.5-flash-lite`), **7 of 9** succeeded in under 10 seconds each. One failed because Google returned `503` (overloaded) while retries were turned off for that test. One was refused by the app's own checks; the exact cause is unknown because the log did not record which check fired at the time (it now logs both the reason and the diet). In the last check (5 requests, with retries off), Google's overload error (`503`) happened again for 1 of 5 requests, one other request took 45 seconds for a reason we did not find, and the others took 2 to 9 seconds.
+All main features were tried by hand with the real Gemini API: generating recipes, generating recipes inspired by TheMealDB, creating a weekly meal plan, and opening the full recipe of a planned meal. The exceptions are the newest features: the text box, calorie estimates and photos of similar dishes have automated tests but were not tried with real Gemini answers. In testing weekly meal plans with the default model (`gemini-3.5-flash-lite`), **7 of 9** succeeded in under 10 seconds each. One failed because Google returned `503` (overloaded) while retries were turned off for that test. One was refused by the app's own checks; the exact cause is unknown because the log did not record which check fired at the time (it now logs both the reason and the diet). In the last check (5 requests, with retries off), Google's overload error (`503`) happened again for 1 of 5 requests, one other request took 45 seconds for a reason we did not find, and the others took 2 to 9 seconds.
 
 ## Known limits
 
@@ -488,7 +488,7 @@ All main features were tried by hand with the real Gemini API: generating recipe
 - **Dietary check:** the check uses word lists (8 diets; no check for `low_carb`). It is a safety net, not a guarantee for food allergies or strict religious requirements.
 - **Inspiration search:** each search looks only at TheMealDB's first 10 matches per ingredient. Users cannot search TheMealDB directly, and weekly plans do not use inspiration. The default key (`1`) is for development only.
 - **Calories and photos:** calories are Gemini's estimates, not nutrition advice, and the app does not track what you ate. Photos show a similar dish from TheMealDB, not the exact recipe, and load from its website. Some recipes have none.
-- **Stopped optional containers:** if `redis` is stopped, recipe generation takes about 8 seconds longer. If `recipe-search` is stopped, generating recipes with ingredients takes up to 6 seconds longer while DNS lookup for the stopped container times out.
+- **Stopped optional containers:** if `redis` is stopped, recipe generation takes about 8 seconds longer. If `recipe-search` is stopped, generating recipes, or the full recipe of a planned meal, takes up to 6 seconds longer while DNS lookup for the stopped container times out.
 - **Delivery and testing:** nothing is deployed to a live server ([decision 0011](docs/decisions/0011-cicd-pipeline.md)). `linux/arm64` images are built and published by CI but have never been run by us. Images are not signed or vulnerability-scanned. Schemathesis sends no session cookie, so CI checks `/bff` only without a signed-in user (backend tests cover signed-in BFF calls).
 
 ## Published images
@@ -635,6 +635,6 @@ The package name has a double `y`. `--code-only` needs no API key, and `graphify
 Decisions ([`docs/decisions/`](docs/decisions/)), specifications ([`docs/specs/`](docs/specs/)), OpenAPI contracts ([`docs/api/`](docs/api/)) and task lists ([`docs/tasks/`](docs/tasks/)) were written before the code.
 
 - Claude wrote the specs with the owner's approval and reviewed every task.
-- Gemini, through the Antigravity CLI, wrote the code of all tasks except 6.01, following [`AGENTS.md`](AGENTS.md).
-- Claude wrote task 6.01 because Gemini's usage limit had run out, and the changes from the owner's final review. Commits by Claude carry a co-author line.
+- Gemini, through the Antigravity CLI, wrote the code of all tasks in steps 1 to 6 except 6.01, following [`AGENTS.md`](AGENTS.md).
+- Claude wrote task 6.01 because Gemini's usage limit had run out, and all changes from the owner's final review: the slower health checks, the clearer container names, and step 7 (text box, calories and photos). Commits by Claude carry a co-author line.
 - Each task was implemented on its own branch and pull request. From 26 December, Claude merged the reviewed pull requests at the owner's request.
