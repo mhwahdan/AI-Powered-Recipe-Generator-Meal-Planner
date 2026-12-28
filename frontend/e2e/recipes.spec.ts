@@ -631,6 +631,14 @@ test("AC-KEEP-01: forms and results stay when switching pages and are cleared on
   const viewSaved = firstCard.getByRole("link", { name: "View saved recipe" });
   const savedIds: string[] = [];
 
+  // Tests that run at the same time share the demo account. Without this, a meal plan
+  // that another test is generating would replace the form when it is ready.
+  await page.route("**/bff/meal-plans?*", (route) =>
+    route.fulfill({
+      json: { plans: { items: [], page: 1, page_size: 20, total: 0 }, active_job: null },
+    }),
+  );
+
   await signInAsDemo(page);
   try {
     await page.getByLabel("Ingredients").fill("tomato");
