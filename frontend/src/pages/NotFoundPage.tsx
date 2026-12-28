@@ -1,19 +1,31 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
 
+import { AuthCard } from "../components/AuthCard";
 import { Card } from "../components/Card";
+import styles from "./NotFoundPage.module.css";
 
-export function NotFoundPage() {
+export interface NotFoundPageProps {
+  standalone?: boolean;
+}
+
+export function NotFoundPage({ standalone = false }: NotFoundPageProps) {
   useEffect(() => {
     document.title = "Page not found - Meal Planner";
   }, []);
 
-  return (
-    <Card title="Page not found">
-      <p>The page you are looking for doesn&apos;t exist.</p>
-      <p>
+  const content = (
+    <>
+      <p className={styles.text}>The page you are looking for doesn&apos;t exist.</p>
+      <p className={styles.action}>
         <Link to="/">Go back home</Link>
       </p>
-    </Card>
+    </>
   );
+
+  if (standalone) {
+    return <AuthCard title="Page not found">{content}</AuthCard>;
+  }
+
+  return <Card title="Page not found">{content}</Card>;
 }

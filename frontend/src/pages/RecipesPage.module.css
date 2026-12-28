@@ -28,7 +28,6 @@
   }
 }
 
-.errorState,
 .emptyState,
 .content {
   display: flex;
@@ -123,18 +122,4 @@
   color: var(--color-text);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-.pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-}
-
-.pageInfo {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
 }

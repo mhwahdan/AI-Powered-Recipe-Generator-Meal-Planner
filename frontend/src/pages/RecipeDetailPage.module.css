@@ -28,8 +28,7 @@
   }
 }
 
-.content,
-.errorState {
+.content {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -39,7 +38,7 @@
 .allergyNote {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
+  background-color: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);

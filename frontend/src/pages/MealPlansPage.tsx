@@ -27,6 +27,7 @@ import { RecipeCriteriaForm } from "../components/RecipeCriteriaForm";
 import { useFormErrors } from "../hooks/useFormErrors";
 import { useListPagination } from "../hooks/useListPagination";
 import { useMealPlanJobPolling } from "../hooks/useMealPlanJobPolling";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import {
   DEFAULT_PAGE_SIZE,
   RECIPE_CRITERIA_FIELDS,
@@ -89,6 +90,7 @@ export function MealPlansPage() {
     isPending,
     isError,
     error,
+    errorUpdatedAt,
     isFetching,
     isPlaceholderData,
     isFetchedAfterMount,
@@ -105,6 +107,13 @@ export function MealPlansPage() {
     isFetching,
     isPlaceholderData,
   });
+
+  const handleRetryPlans = useRetryFocus(
+    pagination.headingRef,
+    isFetching,
+    !isPending && !isError,
+    refetch,
+  );
 
   useEffect(() => {
     if (!data || !isFetchedAfterMount || isPlaceholderData) {
@@ -267,6 +276,7 @@ export function MealPlansPage() {
         isPending={isPending}
         isError={isError}
         error={error}
+        errorUpdatedAt={errorUpdatedAt}
         isFetching={isFetching}
         isPastEnd={pagination.isPastEnd}
         isPageLoading={pagination.isPageLoading}
@@ -275,7 +285,7 @@ export function MealPlansPage() {
         totalPages={pagination.totalPages}
         headingRef={pagination.headingRef}
         fromState={fromState}
-        onRetry={() => void refetch()}
+        onRetry={handleRetryPlans}
         onPageChange={pagination.goToPage}
       />
     </div>

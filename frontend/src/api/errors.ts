@@ -177,7 +177,7 @@ export function getGenerationErrorMessage(error: unknown): string {
       case "service_unavailable":
         return "The service is temporarily unavailable. Please try again in a moment.";
       case "validation_error":
-        return "Check your ingredients and servings, then try again.";
+        return "Check your ingredients, preferences, and servings, then try again.";
       default:
         return getErrorMessage(error);
     }

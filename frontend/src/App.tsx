@@ -17,12 +17,10 @@ import {
   isSignedOutRedirect,
   useBootstrapQuery,
 } from "./api/bootstrap";
-import { getErrorMessage } from "./api/errors";
 import { queryClient, setNotAuthenticatedHandler } from "./api/queryClient";
 import { AppLayout } from "./components/AppLayout";
 import { AuthCard } from "./components/AuthCard";
-import { Button } from "./components/Button";
-import { FormMessage } from "./components/FormMessage";
+import { ErrorState } from "./components/ErrorState";
 import { GeneratePage } from "./pages/GeneratePage";
 import { LoginPage } from "./pages/LoginPage";
 import { MealPlanDetailPage } from "./pages/MealPlanDetailPage";
@@ -63,6 +61,20 @@ function RequireAuth() {
   return <AppLayout />;
 }
 
+function NotFoundRoute() {
+  const { data: bootstrap } = useBootstrapQuery();
+
+  if (bootstrap?.user) {
+    return (
+      <AppLayout>
+        <NotFoundPage />
+      </AppLayout>
+    );
+  }
+
+  return <NotFoundPage standalone />;
+}
+
 function RouteFocusManager() {
   const location = useLocation();
   const previousPathnameRef = useRef(location.pathname);
@@ -87,7 +99,7 @@ function RouteFocusManager() {
 function BootstrapGate() {
   const navigate = useNavigate();
   const { isPending, isError, error, isFetching, errorUpdatedAt, refetch } = useBootstrapQuery();
-  const errorRef = useRef<HTMLDivElement>(null);
+  const hadErrorRef = useRef(false);
 
   useEffect(() => {
     setNotAuthenticatedHandler(() => {
@@ -121,9 +133,15 @@ function BootstrapGate() {
 
   useEffect(() => {
     if (isError) {
-      errorRef.current?.focus();
+      hadErrorRef.current = true;
+    } else if (!isPending && hadErrorRef.current) {
+      hadErrorRef.current = false;
+      const target =
+        document.querySelector<HTMLElement>("h1[tabindex='-1']") ??
+        document.getElementById("main-content");
+      target?.focus();
     }
-  }, [isError, errorUpdatedAt]);
+  }, [isPending, isError]);
 
   if (isPending) {
     return (
@@ -139,18 +157,13 @@ function BootstrapGate() {
   if (isError) {
     return (
       <AuthCard title="Meal Planner">
-        <FormMessage variant="error" messageRef={errorRef}>
-          {getErrorMessage(error)}
-        </FormMessage>
-        <Button
-          type="button"
-          variant="primary"
-          loading={isFetching}
-          loadingLabel="Retrying..."
-          onClick={() => void refetch()}
-        >
-          Try again
-        </Button>
+        <ErrorState
+          error={error}
+          isRetrying={isFetching}
+          errorUpdatedAt={errorUpdatedAt}
+          fullWidth
+          onRetry={() => void refetch()}
+        />
       </AuthCard>
     );
   }
@@ -170,8 +183,8 @@ function BootstrapGate() {
           <Route path="/meal-plans" element={<MealPlansPage />} />
           <Route path="/meal-plans/:planId" element={<MealPlanDetailPage />} />
           <Route path="/stats" element={<StatsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
         </Route>
+        <Route path="*" element={<NotFoundRoute />} />
       </Routes>
     </>
   );

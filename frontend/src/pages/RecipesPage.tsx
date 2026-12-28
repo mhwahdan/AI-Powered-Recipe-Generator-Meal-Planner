@@ -2,14 +2,13 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
-import { getErrorMessage } from "../api/errors";
 import { listRecipes, recipesListQueryKey } from "../api/recipes";
-import { Button } from "../components/Button";
 import { Card } from "../components/Card";
-import { FormMessage } from "../components/FormMessage";
+import { ErrorState } from "../components/ErrorState";
 import { PaginationNav } from "../components/PaginationNav";
 import { StarRatingDisplay } from "../components/StarRatingDisplay";
 import { useListPagination } from "../hooks/useListPagination";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import {
   DEFAULT_PAGE_SIZE,
   formatDietLabel,
@@ -28,7 +27,16 @@ export function RecipesPage() {
     document.title = "Saved recipes - Meal Planner";
   }, []);
 
-  const { data, isPending, isError, error, isFetching, isPlaceholderData, refetch } = useQuery({
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    errorUpdatedAt,
+    isFetching,
+    isPlaceholderData,
+    refetch,
+  } = useQuery({
     queryKey: recipesListQueryKey(page, DEFAULT_PAGE_SIZE),
     queryFn: ({ signal }) => listRecipes(page, DEFAULT_PAGE_SIZE, signal),
     placeholderData: keepPreviousData,
@@ -41,6 +49,8 @@ export function RecipesPage() {
       isPlaceholderData,
     });
 
+  const handleRetry = useRetryFocus(headingRef, isFetching, !isPending && !isError, refetch);
+
   const fromState = { from: `${location.pathname}${location.search}` };
 
   return (
@@ -50,22 +60,13 @@ export function RecipesPage() {
           <span className={styles.spinner} aria-hidden="true" />
           <span>Loading saved recipes...</span>
         </p>
-      ) : isError && !data ? (
-        <div className={styles.errorState}>
-          <FormMessage variant="error">{getErrorMessage(error)}</FormMessage>
-          <div>
-            <Button
-              type="button"
-              variant="primary"
-              fullWidth={false}
-              loading={isFetching}
-              loadingLabel="Retrying..."
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          </div>
-        </div>
+      ) : isError && (!data || data.total === 0) ? (
+        <ErrorState
+          error={error}
+          isRetrying={isFetching}
+          errorUpdatedAt={errorUpdatedAt}
+          onRetry={handleRetry}
+        />
       ) : data.total === 0 ? (
         <div className={styles.emptyState}>
           <p>You don&apos;t have any saved recipes yet.</p>
@@ -78,7 +79,14 @@ export function RecipesPage() {
           className={isPageLoading ? `${styles.content} ${styles.contentBusy}` : styles.content}
           aria-busy={isPageLoading ? true : undefined}
         >
-          {isError ? <FormMessage variant="error">{getErrorMessage(error)}</FormMessage> : null}
+          {isError ? (
+            <ErrorState
+              error={error}
+              isRetrying={isFetching}
+              errorUpdatedAt={errorUpdatedAt}
+              onRetry={handleRetry}
+            />
+          ) : null}
 
           <p
             className={isPageLoading ? styles.loading : styles.srOnly}
@@ -123,6 +131,7 @@ export function RecipesPage() {
           </ul>
 
           <PaginationNav
+            ariaLabel="Saved recipes pagination"
             page={displayedPage}
             totalPages={totalPages}
             isLoading={isPageLoading}
