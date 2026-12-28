@@ -484,16 +484,19 @@ components:
           type: array
           maxItems: 30
           default: []
-          items: { type: string, minLength: 1, maxLength: 60 }
+          items:
+            type: string
+            description: 1 to 60 characters, counted after spaces at both ends are removed (REC-14).
+            pattern: '^\s*\S(?:[\s\S]{0,58}\S)?\s*$'
         dietary_preferences:
           type: array
           default: []
           items: { $ref: "#/components/schemas/Diet" }
         notes:
           type: [string, "null"]
-          maxLength: 500
+          pattern: '^\s*(?:\S(?:[\s\S]{0,498}\S)?)?\s*$'
           default: null
-          description: What the user would like, in their own words. Blank text counts as none.
+          description: What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
         servings: { type: integer, minimum: 1, maximum: 12, default: 2 }
         count: { type: integer, minimum: 1, maximum: 3, default: 3 }
         fresh: { type: boolean, default: false }
@@ -622,16 +625,19 @@ components:
           type: array
           maxItems: 30
           default: []
-          items: { type: string, minLength: 1, maxLength: 60 }
+          items:
+            type: string
+            description: 1 to 60 characters, counted after spaces at both ends are removed (REC-14).
+            pattern: '^\s*\S(?:[\s\S]{0,58}\S)?\s*$'
         dietary_preferences:
           type: array
           default: []
           items: { $ref: "#/components/schemas/Diet" }
         notes:
           type: [string, "null"]
-          maxLength: 500
+          pattern: '^\s*(?:\S(?:[\s\S]{0,498}\S)?)?\s*$'
           default: null
-          description: What the user would like, in their own words. Blank text counts as none.
+          description: What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
         servings: { type: integer, minimum: 1, maximum: 12, default: 2 }
     Job:
       type: object
