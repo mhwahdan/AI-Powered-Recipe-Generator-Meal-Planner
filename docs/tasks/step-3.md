@@ -18,12 +18,12 @@ These tasks split `docs/specs/03-meal-plans.md`. The rules in "How to use this f
 
 - Add the migration for all three tables.
 - Add the second AI method, then the job function as plain Python that a test can call without RQ.
-- Add RQ, the three endpoints and the `worker` container.
+- Add RQ, the three endpoints and the `meal-plan-worker` container.
 - Add the check in AC-PLAN-11 to the `app` CI job.
 
 **Done when**
 - The listed criteria pass.
-- Stopping `worker` in the middle of a job never leaves the user unable to start another.
+- Stopping `meal-plan-worker` in the middle of a job never leaves the user unable to start another.
 
 ## 3.02 Saved plans and meal recipes
 

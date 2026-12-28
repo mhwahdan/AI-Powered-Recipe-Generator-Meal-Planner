@@ -473,7 +473,7 @@ Each generation has one total time limit (**60 seconds** for recipes and meal re
 
 ### Cache and daily limit
 
-- **24-hour recipe cache:** successful `POST /api/recipes/generate` answers (including `inspired_by` and photos) are cached in Redis for 24 hours by a SHA-256 hash of normalized ingredients (ignoring order, case and extra whitespace), dietary preferences, servings, count, note and model. Entries hold no personal data and are shared between users. Sending `"fresh": true` (the **Generate again** button) skips and replaces the cached entry.
+- **24-hour recipe cache:** successful `POST /api/recipes/generate` answers (including `inspired_by` and photos) are cached in Redis for 24 hours by a SHA-256 hash of normalized ingredients (ignoring order, case and extra whitespace), dietary preferences, servings, count, note and model. Entries hold no user ID and are shared between users. An entry can repeat something from the note, but another user gets it only by sending the same note with the same other choices. Sending `"fresh": true` (the **Generate again** button) skips and replaces the cached entry.
 - **Daily generation limit:** an atomic Redis Lua counter limits each regular user to `40` generations per UTC day (`DAILY_GENERATION_LIMIT`) and the demo account to `20` (`DEMO_DAILY_GENERATION_LIMIT`). One recipe generation, one meal plan request and one full meal recipe each count as one. Cached hits and invalid requests do not count. Over the limit, the API returns `429` with `daily_limit_reached`; meal plans are refused before any job is queued.
 - **Redis outage:** if Redis cannot be reached during recipe generation, generation still runs without the cache or daily limit and logs a warning.
 
