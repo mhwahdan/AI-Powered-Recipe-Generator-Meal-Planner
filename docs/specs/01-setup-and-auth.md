@@ -27,7 +27,7 @@
   1. Creates two database users and the schemas they own: `auth_service` with the schema `auth`, and `app` with the schema `app`. Each has its own schema as its `search_path`, and no access to the other's.
   2. Creates the signing key (AUTH-02) if it doesn't exist.
   3. Applies our Alembic migrations as `app`.
-- **SET-03** `auth-service` and `core-api` start after `setup` succeeds. `web-backend` waits for healthy `auth-service`, `core-api` and `redis`, and `frontend` waits for a healthy `web-backend`. PostgreSQL data is in the volume `db_data`, the signing key in `auth_key`, and Redis uses append-only persistence in `redis_data`.
+- **SET-03** `auth-service` and `core-api` start after `setup` succeeds. `web-backend` waits for healthy `auth-service`, `core-api` and `redis`, and `frontend` waits for a healthy `web-backend`. PostgreSQL data is in the volume `db_data`, the signing key in `auth_key`, and Redis uses append-only persistence in `redis_data`. Health checks run every 2 seconds while a container starts, then once a minute.
 - **SET-04** Settings come from environment variables, read in one settings module per entry point. `.env.example` documents each one.
 
 | Variable | Default | Used by | Purpose |

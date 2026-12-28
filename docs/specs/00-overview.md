@@ -26,7 +26,7 @@ It is an interview task, intended to take about one week. A working demo of the 
 
 **Added by us:** user accounts, a demo account, Supabase Auth to manage them, and a backend-for-frontend (BFF).
 
-**Added last:** real recipes as inspiration, through a small MCP server (step 6, decision 0009). After the owner's final review: a text box for wishes, calorie estimates, and photos of similar dishes (step 7).
+**Added last:** real recipes as inspiration, through a small MCP server (step 6, decision 0009). After the owner's final review: a text box for wishes, calorie estimates, photos of similar dishes, and forms and results that stay when switching pages (step 7).
 
 **Left out:** password reset, email verification, social login, deleting accounts, sharing between users, editing saved recipes, shopping lists, and public deployment.
 
@@ -40,13 +40,15 @@ It is an interview task, intended to take about one week. A working demo of the 
 ## Architecture
 
 ```
-Browser ──> frontend (nginx) ── /bff ──> bff ──┬──> auth (Supabase Auth) ──> db
-                 │                             ├──> redis (sessions)
-                 └── /api ──> api <────────────┘
-                               ├──> db (PostgreSQL)
-                               ├──> Gemini API
-                               ├──> auth (public keys only)
-                               └──> redis (job queue) ──> worker ──> db, Gemini API
+Browser ──> frontend (nginx) ── /bff ──> web-backend ──┬──> auth-service (Supabase Auth) ──> database
+   │             │                                     ├──> redis (sessions)
+   │             └── /api ──> core-api <───────────────┘
+   │                            ├──> database (PostgreSQL)
+   │                            ├──> Gemini API
+   │                            ├──> auth-service (public keys only)
+   │                            ├──> recipe-search (MCP) ──> TheMealDB
+   │                            └──> redis (job queue, cache, limits) ──> meal-plan-worker ──> database, Gemini API
+   └──> TheMealDB (photos only)
 ```
 
 | Container | Job | Added in step |
@@ -73,7 +75,7 @@ Everything uses one address, `http://localhost:8080`, so no CORS setup is needed
 | Any | Returns the signed-in user and public settings in one call | 1 |
 | Generate, Saved recipes | Passes requests through | 2 |
 | Meal plans | Returns the plan list together with any job in progress | 3 |
-| Meal plan | Returns the week as 7 days, each with its 3 meals | 3 |
+| Meal plan | Returns the week as 7 days, each with its 3 meals and, since step 7, its total calories | 3 |
 | Stats | Passes the request through | 4 |
 
 Each feature spec adds its operations to the BFF contract.
@@ -82,7 +84,7 @@ Each feature spec adds its operations to the BFF contract.
 
 - **Accounts:** Supabase Auth, `supabase/gotrue:v2.200.0`. See decision 0012.
 - **Backend:** Python 3.13, FastAPI with uvicorn, httpx2, PyJWT with cryptography, redis-py, import-linter, google-genai, RQ, mcp, SQLAlchemy 2 (synchronous) with psycopg 3, Alembic, `uv`, ruff, mypy, pytest
-- **Frontend:** Node 24, TypeScript in strict mode, React with react-dom, Vite with its React plugin, React Router, TanStack Query, `openapi-typescript` with `openapi-fetch`, CSS Modules, ESLint with its TypeScript, React hooks and accessibility plugins, Prettier, npm
+- **Frontend:** Node 24, TypeScript in strict mode, React with react-dom, Vite with its React plugin, React Router, TanStack Query, `openapi-typescript` with `openapi-fetch`, CSS Modules, the bundled font Young Serif, ESLint with its TypeScript, React hooks and accessibility plugins, Prettier, Vitest and React Testing Library with jsdom (decision 0013), npm
 - **Web server:** the official nginx image
 - **Quality tools:** Playwright, Schemathesis and Gitleaks. See decision 0010.
 - **Development aid, optional:** Graphify, a local map of the code. See decision 0007.
@@ -91,10 +93,11 @@ Each feature spec adds its operations to the BFF contract.
 ### Repository layout
 
 ```
-AGENTS.md  README.md  compose.yaml  .env.example  .gitleaks.toml  .pre-commit-config.yaml
-backend/   app/{api,bff,worker,setup,domain,db,ai,shared}/  migrations/  tests/  Dockerfile  pyproject.toml  uv.lock
-frontend/  src/  e2e/  Dockerfile  nginx.conf  package.json  package-lock.json
+AGENTS.md  README.md  compose.yaml  compose.test.yaml  compose.images.yaml  .env.example  .gitleaks.toml  .pre-commit-config.yaml
+backend/   app/{api,bff,worker,setup,recipe_tools,domain,db,ai,shared}/  migrations/  tests/  Dockerfile  pyproject.toml  uv.lock
+frontend/  src/  tests/  e2e/  Dockerfile  nginx.conf  package.json  package-lock.json
 docs/      specs/  tasks/  api/{openapi,bff.openapi}.yaml  decisions/
+scripts/   checks that CI runs against the running containers
 .github/workflows/ci.yml
 ```
 
@@ -104,11 +107,11 @@ Our tables are in the schema `app`. Each step's migration creates only the table
 
 | Table | Holds | Belongs to | Step |
 |---|---|---|---|
-| `recipes` | Saved recipes with dietary tags | user | 2 |
+| `recipes` | Saved recipes with dietary tags, inspiration links, estimated calories and a photo | user | 2 |
 | `recipe_ingredients` | Ingredient name and quantity, in order | recipe | 2 |
 | `generation_jobs` | Status, input and result of a plan request | user | 3 |
 | `meal_plans` | A saved 7-day plan | user | 3 |
-| `meal_plan_entries` | One meal: day, meal type, short description, optional link to a recipe | meal plan | 3 |
+| `meal_plan_entries` | One meal: day, meal type, short description, estimated calories, optional link to a recipe | meal plan | 3 |
 | `ratings` | Stars and comment, at most one per recipe | recipe | 4 |
 
 Accounts belong to Supabase Auth, in the schema `auth`. Tables marked "user" have a `user_id` column with the ID from the access token, and no foreign key to the `auth` schema. Browser sessions are in Redis.
@@ -186,7 +189,7 @@ The frontend's API types are generated from the BFF contract. CI regenerates the
 | 4 | Ratings and stats | `04-ratings-and-stats.md` |
 | 5 | Polish, published images and final README | `05-polish.md` |
 | 6 | Recipe search over MCP, built before the final polish | `06-recipe-search.md` |
-| 7 | Text box for wishes, calories and photos, after the final review | `07-recipe-extras.md` |
+| 7 | Text box for wishes, calories, photos, and forms that keep their values, after the final review | `07-recipe-extras.md` |
 
 For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. Each task has its own branch and pull request, which the user reviews and merges before the next task starts. A change in behaviour starts with a change to the spec.
 
@@ -198,7 +201,7 @@ GitHub Actions runs these on every pull request and every push to `main`. The fi
 |---|---|
 | `secrets` | Gitleaks finds no secrets in the Git history |
 | `backend` | Lint, formatting, types and import rules. Tests against real PostgreSQL, Redis and Supabase Auth, including the contract tests |
-| `frontend` | Lint, formatting and types. The app builds |
+| `frontend` | Lint, formatting and types. The React unit tests pass, and the app builds |
 | `contracts` | Both contracts are valid, and the generated frontend types are up to date |
 | `app` | All containers build and start. `/api/health` and `/bff/health` on `http://localhost:8080` return `200`. Schemathesis and Playwright find no problems |
 | `scale` | Login works with two copies each of `web-backend` and `core-api` |

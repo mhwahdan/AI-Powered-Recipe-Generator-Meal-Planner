@@ -159,9 +159,9 @@ Each later task that adds an operation removes it from the list. Never add one b
 **Builds:** AUTH-01, AUTH-03, SET-03 *(part)*
 **Proves:** AC-API-05
 
-- Add one `backend/Dockerfile` for `setup`, `api` and `bff`. The image doesn't run as root by default. Only `setup` may, because it must hand the key file to user 1000.
-- Add `compose.yaml` with `db`, `setup` and `auth`, using the settings in AUTH-03, health checks and start order, and the volumes `db_data` and `auth_key`.
-- Add `setup` and `auth` to `compose.test.yaml`, where `auth` may publish a port for the tests.
+- Add one `backend/Dockerfile` for `setup`, `core-api` and `web-backend`. The image doesn't run as root by default. Only `setup` may, because it must hand the key file to user 1000.
+- Add `compose.yaml` with `database`, `setup` and `auth-service`, using the settings in AUTH-03, health checks and start order, and the volumes `db_data` and `auth_key`.
+- Add `setup` and `auth-service` to `compose.test.yaml`, where `auth-service` may publish a port for the tests.
 
 **Done when**
 - `docker compose up --build --wait` works from empty volumes and again after `docker compose down`.
@@ -234,7 +234,7 @@ Each later task that adds an operation removes it from the list. Never add one b
 **Builds:** SET-03 *(part)*, SET-04, SET-16
 **Proves:** nothing yet
 
-- Add `redis`, `api` and `bff` to `compose.yaml`, with health checks, start order and the volume `redis_data`. Publish no ports.
+- Add `redis`, `core-api` and `web-backend` to `compose.yaml`, with health checks, start order and the volume `redis_data`. Publish no ports.
 - Add the two networks in SET-16.
 - Give each container only the settings the spec lists for it.
 - Complete `.env.example`.
@@ -242,7 +242,7 @@ Each later task that adds an operation removes it from the list. Never add one b
 **Done when**
 - `docker compose up --build --wait` works without a `.env` file, and `setup` exits successfully.
 - Both health endpoints answer from inside their containers, and the demo token command prints a token that `/api/me` accepts.
-- `docker compose config` shows that `bff` has no database password, signing key or Gemini key.
+- `docker compose config` shows that `web-backend` has no database password, signing key or Gemini key.
 
 ## 1.16 Frontend project and container
 

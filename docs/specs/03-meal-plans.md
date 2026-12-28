@@ -21,7 +21,7 @@
 
 ## Requirements: jobs
 
-- **PLAN-01** `POST /api/meal-plans/generate` needs at least one ingredient or dietary preference, as in REC-01. It saves a `queued` job and returns it with `202`.
+- **PLAN-01** `POST /api/meal-plans/generate` needs at least one ingredient, dietary preference or note, as in REC-01. It saves a `queued` job and returns it with `202`.
 - **PLAN-02** Each user has at most one job that is `queued` or `running`. A second request returns `409` with `job_in_progress`. A unique index enforces this, so two requests at once can't both succeed.
 - **PLAN-03** If the job can't be put on the queue, it is deleted and the response is `503` with `service_unavailable`.
 - **PLAN-04** The worker changes a job from `queued` to `running` in one conditional update. If that changes nothing, it stops, so a job delivered twice runs once.
@@ -32,7 +32,7 @@
 
 ## Requirements: generating the plan
 
-- **PLAN-09** The AI interface from REC-06 gets a second method that returns a title and 21 meals. Each meal has a day, a meal type, a title, one sentence of description and its main ingredients. The main ingredients are used only for the dietary check, and aren't stored.
+- **PLAN-09** The AI interface from REC-06 gets a second method that returns a title and 21 meals. Each meal has a day, a meal type, a title, one sentence of description, its main ingredients and, since step 7, estimated calories (CAL-01). The main ingredients are used only for the dietary check, and aren't stored.
 - **PLAN-10** An answer is usable only if every day from 1 to 7 has exactly one breakfast, lunch and dinner, and every meal passes the dietary check from REC-04.
 - **PLAN-11** The table in REC-08 applies, with a limit of 2 minutes instead of 60 seconds. REC-09 applies too. No database transaction is open while waiting (GEN-07).
 - **PLAN-12** Sample mode builds a full week that suits the chosen preferences. Meals may repeat within the week. It takes about 3 seconds, so that the progress display can be seen. Tests set this to zero.
@@ -48,7 +48,7 @@
 ## Requirements: BFF
 
 - **PLAN-18** `GET /bff/meal-plans` returns one page of plans together with the active job, or null.
-- **PLAN-19** `GET /bff/meal-plans/{plan_id}` returns the week as 7 days in order, each with `breakfast`, `lunch` and `dinner`.
+- **PLAN-19** `GET /bff/meal-plans/{plan_id}` returns the week as 7 days in order, each with `breakfast`, `lunch` and `dinner`. Since step 7, each day also has its total calories (CAL-03).
 - **PLAN-20** The other operations pass through to the core API, as in REC-16.
 
 ## Requirements: pages
@@ -75,7 +75,7 @@ One migration adds three tables to the schema `app`. IDs are UUIDs, and times ar
 |---|---|
 | `generation_jobs` | `id`, `user_id`, `status`, `input` (JSON), `meal_plan_id` (null allowed, set to null if the plan is deleted), `error` (JSON, null allowed), `created_at`, `started_at` and `finished_at` (null allowed). Unique index on `user_id` where the status is `queued` or `running` |
 | `meal_plans` | `id`, `user_id`, `title`, `dietary_preferences` (text array), `servings`, `created_at`. Index on `user_id`, `created_at` descending, `id` |
-| `meal_plan_entries` | `id`, `meal_plan_id` (deleted with the plan), `day` (1 to 7), `meal`, `title`, `description`, `recipe_id` (null allowed; the recipe can't be deleted while linked). Unique on `meal_plan_id`, `day`, `meal`. Index on `recipe_id` |
+| `meal_plan_entries` | `id`, `meal_plan_id` (deleted with the plan), `day` (1 to 7), `meal`, `title`, `description`, `recipe_id` (null allowed; the recipe can't be deleted while linked). Unique on `meal_plan_id`, `day`, `meal`. Index on `recipe_id`. Step 7 adds `calories_per_serving` |
 
 ## Left out
 
