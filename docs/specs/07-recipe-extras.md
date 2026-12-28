@@ -1,4 +1,4 @@
-# 07: Wishes, calories and photos
+# 07: Wishes, calories, photos and switching pages
 
 **Status:** Requested by the owner on 28 December 2026, after the final review. Built from that request, and reviewed with its pull request.
 **Depends on:** `02-recipes.md`, `03-meal-plans.md`, `06-recipe-search.md`
@@ -9,6 +9,7 @@
 - As a user, I can write what I feel like eating in my own words, so that Gemini knows more than my ingredients and diets.
 - As a user, I see about how many calories a serving has, and what a planned day adds up to.
 - As a user, I see a photo of a similar dish, so that I can picture the recipe.
+- As a user, I can visit another page and come back without losing what I entered or generated.
 
 ## Requirements: wishes in your own words
 
@@ -55,7 +56,7 @@ Migration `0006` adds `calories_per_serving` (integer, nullable, checked from 1 
 - **AC-NOTE-02** `[test]` Given two requests that differ only in their note, then they don't share a cached answer. (NOTE-04)
 - **AC-CAL-01** `[test]` Given an unusable estimate from Gemini, then the recipe is kept with null calories. (CAL-01)
 - **AC-CAL-02** `[test]` Given a plan, then each day has the sum of its three meals, or null when one is missing. (CAL-03)
-- **AC-KEEP-01** `[test]` Given filled-in forms and generated recipes, when I visit other pages and come back, then they are still there. After I sign out and in again, they are gone. (KEEP-01, KEEP-02)
+- **AC-KEEP-01** `[e2e]` Given filled-in forms and generated recipes, when I visit other pages and come back, then they are still there. After I sign out and in again, they are gone. (KEEP-01, KEEP-02)
 - **AC-IMG-01** `[test]` Given matches on TheMealDB, then a recipe gets the most similar dish that suits its diet, or no photo. (IMG-01, IMG-03)
 - **AC-IMG-02** `[test]` Given a photo address on another website, when I save a recipe with it, then I get `422`. (IMG-02)
 - **AC-IMG-03** `[test]` Given the search is down or slow, then I still get recipes, without photos, and at most 6 seconds are added. (IMG-04)

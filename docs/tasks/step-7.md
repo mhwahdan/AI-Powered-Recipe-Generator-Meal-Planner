@@ -1,4 +1,4 @@
-# Step 7 tasks: wishes, calories and photos
+# Step 7 tasks: wishes, calories, photos and switching pages
 
 These tasks split `docs/specs/07-recipe-extras.md`. The owner asked for all three together shortly before submission, so they share one branch and one pull request. The owner asked for 7.04 while testing them, and it has its own pull request.
 
