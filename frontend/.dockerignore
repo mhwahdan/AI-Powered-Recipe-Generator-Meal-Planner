@@ -3,6 +3,8 @@ dist/
 .env
 .env.*
 e2e/
+tests/
+vitest.config.ts
 playwright-report/
 test-results/
 blob-report/
