@@ -81,3 +81,58 @@ test("FIN-02: query error shows Try again and preserves focus through retry", as
   await expect(statsHeading).toBeVisible();
   await expect(statsHeading).toBeFocused();
 });
+
+test("FIN-02: background refresh error on Meal plans does not steal focus from ingredient input", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page).toHaveURL("/login");
+  await page.getByRole("button", { name: "Try the demo account" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Meal plans" })
+    .click();
+  await expect(page).toHaveURL(/\/meal-plans(\?|$)/);
+  await expect(page.getByRole("heading", { name: "Meal plans", level: 1 })).toBeVisible();
+
+  const ingredientInput = page.getByLabel("Ingredients");
+  await expect(ingredientInput).toBeVisible();
+  await ingredientInput.click();
+  await ingredientInput.type("tom");
+  await expect(ingredientInput).toBeFocused();
+
+  await page.route("**/bff/meal-plans*", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "service_unavailable",
+          message: "The service is temporarily unavailable. Please try again.",
+          fields: [],
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  const failedRefresh = page.waitForResponse(
+    (res) =>
+      res.request().method() === "GET" &&
+      new URL(res.url()).pathname === "/bff/meal-plans" &&
+      res.status() === 503,
+  );
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await failedRefresh;
+
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(ingredientInput).toBeFocused();
+  await page.keyboard.type("ato");
+  await expect(ingredientInput).toHaveValue("tomato");
+});

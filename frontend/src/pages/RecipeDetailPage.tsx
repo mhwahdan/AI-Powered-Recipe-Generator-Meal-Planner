@@ -20,6 +20,7 @@ import { RecipeDetails } from "../components/RecipeDetails";
 import { RecipeInspiration } from "../components/RecipeInspiration";
 import { RecipeRatingForm } from "../components/RecipeRatingForm";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import { isValidUuid } from "../recipes/format";
 import styles from "./RecipeDetailPage.module.css";
 
@@ -67,7 +68,6 @@ export function RecipeDetailPage() {
   const mountedRef = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const notFoundHeadingRef = useRef<HTMLHeadingElement>(null);
-  const focusAfterRetryRef = useRef(false);
   const dialog = useConfirmDialog();
 
   useEffect(() => {
@@ -100,23 +100,12 @@ export function RecipeDetailPage() {
     }
   }, [notFoundRecipeId, recipeId]);
 
-  useEffect(() => {
-    if (!focusAfterRetryRef.current || isPending || isFetching) {
-      return;
-    }
-    if (isNotFound) {
-      focusAfterRetryRef.current = false;
-      notFoundHeadingRef.current?.focus();
-    } else if (!isError && recipe) {
-      focusAfterRetryRef.current = false;
-      headingRef.current?.focus();
-    }
-  }, [isPending, isFetching, isError, isNotFound, recipe]);
-
-  function handleRetry() {
-    focusAfterRetryRef.current = true;
-    void refetch();
-  }
+  const handleRetry = useRetryFocus(
+    isNotFound ? notFoundHeadingRef : headingRef,
+    isFetching,
+    !isPending && (isNotFound || (!isError && Boolean(recipe))),
+    refetch,
+  );
 
   useEffect(() => {
     if (isNotFound) {

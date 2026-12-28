@@ -18,6 +18,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorState } from "../components/ErrorState";
 import { PlannedMealCard } from "../components/PlannedMealCard";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import { formatDietLabel, formatServings, formatShortDate, isValidUuid } from "../recipes/format";
 import styles from "./MealPlanDetailPage.module.css";
 
@@ -82,7 +83,6 @@ export function MealPlanDetailPage() {
   const mountedRef = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const notFoundHeadingRef = useRef<HTMLHeadingElement>(null);
-  const focusAfterRetryRef = useRef(false);
   const handledAutoFocusKeyRef = useRef<string | null>(null);
   const dialog = useConfirmDialog();
 
@@ -109,23 +109,12 @@ export function MealPlanDetailPage() {
 
   const isNotFound = !isValidId || (isError && isNotFoundError(error));
 
-  useEffect(() => {
-    if (!focusAfterRetryRef.current || isPending || isFetching) {
-      return;
-    }
-    if (isNotFound) {
-      focusAfterRetryRef.current = false;
-      notFoundHeadingRef.current?.focus();
-    } else if (!isError && plan) {
-      focusAfterRetryRef.current = false;
-      headingRef.current?.focus();
-    }
-  }, [isPending, isFetching, isError, isNotFound, plan]);
-
-  function handleRetry() {
-    focusAfterRetryRef.current = true;
-    void refetch();
-  }
+  const handleRetry = useRetryFocus(
+    isNotFound ? notFoundHeadingRef : headingRef,
+    isFetching,
+    !isPending && (isNotFound || (!isError && Boolean(plan))),
+    refetch,
+  );
 
   useEffect(() => {
     document.title = isNotFound

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { listRecipes, recipesListQueryKey } from "../api/recipes";
@@ -8,6 +8,7 @@ import { ErrorState } from "../components/ErrorState";
 import { PaginationNav } from "../components/PaginationNav";
 import { StarRatingDisplay } from "../components/StarRatingDisplay";
 import { useListPagination } from "../hooks/useListPagination";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import {
   DEFAULT_PAGE_SIZE,
   formatDietLabel,
@@ -48,19 +49,7 @@ export function RecipesPage() {
       isPlaceholderData,
     });
 
-  const focusAfterRetryRef = useRef(false);
-
-  useEffect(() => {
-    if (focusAfterRetryRef.current && !isPending && !isFetching && !isError) {
-      focusAfterRetryRef.current = false;
-      headingRef.current?.focus();
-    }
-  }, [isPending, isFetching, isError, headingRef]);
-
-  function handleRetry() {
-    focusAfterRetryRef.current = true;
-    void refetch();
-  }
+  const handleRetry = useRetryFocus(headingRef, isFetching, !isPending && !isError, refetch);
 
   const fromState = { from: `${location.pathname}${location.search}` };
 
@@ -71,7 +60,7 @@ export function RecipesPage() {
           <span className={styles.spinner} aria-hidden="true" />
           <span>Loading saved recipes...</span>
         </p>
-      ) : isError && !data ? (
+      ) : isError && (!data || data.total === 0) ? (
         <ErrorState
           error={error}
           isRetrying={isFetching}

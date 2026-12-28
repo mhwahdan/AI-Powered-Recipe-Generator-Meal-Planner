@@ -7,12 +7,12 @@ import { Card } from "../components/Card";
 import { ErrorState } from "../components/ErrorState";
 import { StarRatingDisplay } from "../components/StarRatingDisplay";
 import { StatsBarList } from "../components/StatsBarList";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import { formatAverageRating, formatDietName } from "../recipes/format";
 import styles from "./StatsPage.module.css";
 
 export function StatsPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const focusAfterRetryRef = useRef(false);
 
   useEffect(() => {
     document.title = "Stats - Meal Planner";
@@ -31,17 +31,12 @@ export function StatsPage() {
     queryFn: ({ signal }) => getStats(signal),
   });
 
-  useEffect(() => {
-    if (focusAfterRetryRef.current && !isPending && !isFetching && !isError && stats) {
-      focusAfterRetryRef.current = false;
-      headingRef.current?.focus();
-    }
-  }, [isPending, isFetching, isError, stats]);
-
-  function handleRetry() {
-    focusAfterRetryRef.current = true;
-    void refetch();
-  }
+  const handleRetry = useRetryFocus(
+    headingRef,
+    isFetching,
+    !isPending && !isError && Boolean(stats),
+    refetch,
+  );
 
   if (isPending) {
     return (

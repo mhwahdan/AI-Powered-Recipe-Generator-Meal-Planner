@@ -27,6 +27,7 @@ import { RecipeCriteriaForm } from "../components/RecipeCriteriaForm";
 import { useFormErrors } from "../hooks/useFormErrors";
 import { useListPagination } from "../hooks/useListPagination";
 import { useMealPlanJobPolling } from "../hooks/useMealPlanJobPolling";
+import { useRetryFocus } from "../hooks/useRetryFocus";
 import {
   DEFAULT_PAGE_SIZE,
   RECIPE_CRITERIA_FIELDS,
@@ -54,7 +55,6 @@ export function MealPlansPage() {
   const mountedRef = useRef(true);
   const finishedJobIdsRef = useRef<Set<string>>(new Set());
   const progressRef = useRef<HTMLDivElement>(null);
-  const focusAfterRetryRef = useRef(false);
 
   const {
     fieldErrors,
@@ -108,17 +108,12 @@ export function MealPlansPage() {
     isPlaceholderData,
   });
 
-  useEffect(() => {
-    if (focusAfterRetryRef.current && !isPending && !isFetching && !isError) {
-      focusAfterRetryRef.current = false;
-      pagination.headingRef.current?.focus();
-    }
-  }, [isPending, isFetching, isError, pagination.headingRef]);
-
-  function handleRetryPlans() {
-    focusAfterRetryRef.current = true;
-    void refetch();
-  }
+  const handleRetryPlans = useRetryFocus(
+    pagination.headingRef,
+    isFetching,
+    !isPending && !isError,
+    refetch,
+  );
 
   useEffect(() => {
     if (!data || !isFetchedAfterMount || isPlaceholderData) {

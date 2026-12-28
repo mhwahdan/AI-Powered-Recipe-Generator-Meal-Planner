@@ -5,6 +5,18 @@ import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
 import styles from "./ErrorState.module.css";
 
+function isUnclaimedFocus(active: Element | null, errorEl: HTMLElement | null): boolean {
+  return (
+    active === null ||
+    !active.isConnected ||
+    active === document.body ||
+    active === document.documentElement ||
+    active === errorEl ||
+    active.id === "main-content" ||
+    active.matches("h1[tabindex='-1'], h2[tabindex='-1']")
+  );
+}
+
 export interface ErrorStateProps {
   error: unknown;
   isRetrying: boolean;
@@ -23,15 +35,26 @@ export function ErrorState({
   secondaryAction,
 }: ErrorStateProps) {
   const errorRef = useRef<HTMLDivElement>(null);
+  const tryAgainButtonRef = useRef<HTMLButtonElement>(null);
+  const retryTriggeredRef = useRef(false);
 
   useEffect(() => {
-    errorRef.current?.focus();
+    const wasRetry = retryTriggeredRef.current;
+    retryTriggeredRef.current = false;
+    const active = document.activeElement;
+    if (
+      (wasRetry && active === tryAgainButtonRef.current) ||
+      isUnclaimedFocus(active, errorRef.current)
+    ) {
+      errorRef.current?.focus();
+    }
   }, [errorUpdatedAt]);
 
   function handleRetry() {
     if (isRetrying) {
       return;
     }
+    retryTriggeredRef.current = true;
     onRetry();
   }
 
@@ -45,6 +68,7 @@ export function ErrorState({
           type="button"
           variant="primary"
           fullWidth={fullWidth}
+          buttonRef={tryAgainButtonRef}
           ariaDisabled={isRetrying}
           loading={isRetrying}
           loadingLabel="Retrying..."

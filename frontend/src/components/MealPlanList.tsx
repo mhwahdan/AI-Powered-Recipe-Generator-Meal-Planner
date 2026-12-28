@@ -53,7 +53,7 @@ export function MealPlanList({
           <span className={styles.spinner} aria-hidden="true" />
           <span>Loading saved meal plans...</span>
         </p>
-      ) : isError && !plans ? (
+      ) : isError && (!plans || plans.total === 0) ? (
         <ErrorState
           error={error}
           isRetrying={isFetching}
