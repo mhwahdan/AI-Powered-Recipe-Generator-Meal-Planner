@@ -10,7 +10,7 @@ x-health-timing: &health-timing
   start_interval: 2s
 
 services:
-  db:
+  database:
     image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -34,10 +34,10 @@ services:
     user: "0:0"
     restart: "no"
     depends_on:
-      db:
+      database:
         condition: service_healthy
     environment:
-      DB_HOST: db
+      DB_HOST: database
       DB_PORT: "5432"
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       # Local development defaults so `docker compose up` works without a .env file.
@@ -51,11 +51,11 @@ services:
     networks:
       - data
 
-  auth:
+  auth-service:
     image: supabase/gotrue:v2.200.0
     command: ["auth", "-c", "/auth-key/signing.env"]
     depends_on:
-      db:
+      database:
         condition: service_healthy
       setup:
         condition: service_completed_successfully
@@ -63,10 +63,10 @@ services:
       GOTRUE_DB_DRIVER: postgres
       # Local development default password for the auth_service database role.
       # Use only letters, digits, - and _ in AUTH_DB_PASSWORD because it goes into DATABASE_URL as-is.
-      DATABASE_URL: postgres://auth_service:${AUTH_DB_PASSWORD:-local-dev-auth-db-password}@db:5432/${POSTGRES_DB:-meal_planner}
+      DATABASE_URL: postgres://auth_service:${AUTH_DB_PASSWORD:-local-dev-auth-db-password}@database:5432/${POSTGRES_DB:-meal_planner}
       GOTRUE_API_HOST: 0.0.0.0
       PORT: "9999"
-      API_EXTERNAL_URL: http://auth:9999
+      API_EXTERNAL_URL: http://auth-service:9999
       GOTRUE_SITE_URL: http://localhost:8080
       GOTRUE_JWT_ISSUER: meal-planner-auth
       GOTRUE_JWT_AUD: authenticated
@@ -98,7 +98,7 @@ services:
       <<: *health-timing
 
   # MCP server that searches real recipes on TheMealDB. Recipes also work without it (MCP-06).
-  recipe-tools:
+  recipe-search:
     build:
       context: ./backend
     command:
@@ -128,7 +128,7 @@ services:
         ]
       <<: *health-timing
 
-  api:
+  core-api:
     build:
       context: ./backend
     command:
@@ -143,13 +143,13 @@ services:
         "5",
       ]
     depends_on:
-      db:
+      database:
         condition: service_healthy
       setup:
         condition: service_completed_successfully
     environment:
       # Pass parts separately instead of DATABASE_URL so special characters in APP_DB_PASSWORD work.
-      DB_HOST: db
+      DB_HOST: database
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-meal_planner}
       DB_USER: app
@@ -160,7 +160,7 @@ services:
       DAILY_GENERATION_LIMIT: ${DAILY_GENERATION_LIMIT:-40}
       DEMO_DAILY_GENERATION_LIMIT: ${DEMO_DAILY_GENERATION_LIMIT:-20}
       REDIS_URL: redis://redis:6379/0
-      RECIPE_TOOLS_URL: http://recipe-tools:8000/mcp
+      RECIPE_TOOLS_URL: http://recipe-search:8000/mcp
     networks:
       - web
       - data
@@ -174,13 +174,13 @@ services:
         ]
       <<: *health-timing
 
-  worker:
+  meal-plan-worker:
     build:
       context: ./backend
     command: ["python", "-m", "app.worker"]
     stop_grace_period: 10s
     depends_on:
-      db:
+      database:
         condition: service_healthy
       setup:
         condition: service_completed_successfully
@@ -188,7 +188,7 @@ services:
         condition: service_healthy
     environment:
       # Pass parts separately instead of DATABASE_URL so special characters in APP_DB_PASSWORD work.
-      DB_HOST: db
+      DB_HOST: database
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-meal_planner}
       DB_USER: app
@@ -201,7 +201,7 @@ services:
       - web
       - data
 
-  bff:
+  web-backend:
     build:
       context: ./backend
     command:
@@ -216,16 +216,16 @@ services:
         "5",
       ]
     depends_on:
-      auth:
+      auth-service:
         condition: service_healthy
-      api:
+      core-api:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
       REDIS_URL: redis://redis:6379/0
-      API_URL: http://api:8000
-      AUTH_URL: http://auth:9999
+      API_URL: http://core-api:8000
+      AUTH_URL: http://auth-service:9999
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       DEMO_ACCOUNT_ENABLED: ${DEMO_ACCOUNT_ENABLED:-true}
       # Local development default for the first demo sign-in.
@@ -246,7 +246,7 @@ services:
     build:
       context: ./frontend
     depends_on:
-      bff:
+      web-backend:
         condition: service_healthy
     ports:
       - "${APP_PORT:-8080}:80"

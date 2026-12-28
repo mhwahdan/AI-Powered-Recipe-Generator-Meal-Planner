@@ -236,7 +236,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          token="$(docker compose exec -T bff python -m app.bff.demo_token | tr -d '\r\n')"
+          token="$(docker compose exec -T web-backend python -m app.bff.demo_token | tr -d '\r\n')"
           test -n "${token}"
           echo "::add-mask::${token}"
           uvx schemathesis==4.36.5 run docs/api/openapi.yaml \
@@ -251,7 +251,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          token="$(docker compose exec -T bff python -m app.bff.demo_token | tr -d '\r\n')"
+          token="$(docker compose exec -T web-backend python -m app.bff.demo_token | tr -d '\r\n')"
           test -n "${token}"
           echo "::add-mask::${token}"
           DEMO_ACCESS_TOKEN="${token}" python3 scripts/check_meal_plan_worker.py --base-url http://127.0.0.1:8080
@@ -291,7 +291,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e .env
-          docker compose up -d --build --wait --scale bff=2 --scale api=2
+          docker compose up -d --build --wait --scale web-backend=2 --scale core-api=2
 
       - name: Verify demo sign-in and bootstrap across replicas
         run: python3 scripts/check_scale.py --base-url http://127.0.0.1:8080

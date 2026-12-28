@@ -39,14 +39,14 @@ def test_compose_only_frontend_publishes_port_and_no_container_names() -> None:
     compose = _load_compose(COMPOSE_PATH)
     services = compose["services"]
     expected_services = {
-        "db",
+        "database",
         "setup",
-        "auth",
+        "auth-service",
         "redis",
-        "recipe-tools",
-        "api",
-        "worker",
-        "bff",
+        "recipe-search",
+        "core-api",
+        "meal-plan-worker",
+        "web-backend",
         "frontend",
     }
     assert set(services.keys()) == expected_services
@@ -63,14 +63,14 @@ def test_compose_networks_match_set_16() -> None:
     compose = _load_compose(COMPOSE_PATH)
     assert set(compose["networks"].keys()) == {"web", "data"}
     expected = {
-        "db": {"data"},
+        "database": {"data"},
         "setup": {"data"},
-        "auth": {"web", "data"},
+        "auth-service": {"web", "data"},
         "redis": {"web"},
-        "recipe-tools": {"web"},
-        "api": {"web", "data"},
-        "worker": {"web", "data"},
-        "bff": {"web"},
+        "recipe-search": {"web"},
+        "core-api": {"web", "data"},
+        "meal-plan-worker": {"web", "data"},
+        "web-backend": {"web"},
         "frontend": {"web"},
     }
     assert set(compose["services"].keys()) == set(expected.keys())
@@ -88,29 +88,29 @@ def test_compose_start_order_and_redis_persistence_match_set_03() -> None:
     assert "yes" in services["redis"]["command"]
     assert "redis_data:/data" in services["redis"]["volumes"]
 
-    api_deps = services["api"]["depends_on"]
-    assert api_deps["db"]["condition"] == "service_healthy"
+    api_deps = services["core-api"]["depends_on"]
+    assert api_deps["database"]["condition"] == "service_healthy"
     assert api_deps["setup"]["condition"] == "service_completed_successfully"
     # api must start and serve non-queue endpoints even when Redis is down (PLAN-03).
     assert "redis" not in api_deps
 
-    worker = services["worker"]
+    worker = services["meal-plan-worker"]
     assert worker["build"] == {"context": "./backend"}
     assert worker["command"] == ["python", "-m", "app.worker"]
     assert worker["stop_grace_period"] == "10s"
     assert "user" not in worker
     worker_deps = worker["depends_on"]
-    assert worker_deps["db"]["condition"] == "service_healthy"
+    assert worker_deps["database"]["condition"] == "service_healthy"
     assert worker_deps["setup"]["condition"] == "service_completed_successfully"
     assert worker_deps["redis"]["condition"] == "service_healthy"
 
-    bff_deps = services["bff"]["depends_on"]
-    assert bff_deps["auth"]["condition"] == "service_healthy"
-    assert bff_deps["api"]["condition"] == "service_healthy"
+    bff_deps = services["web-backend"]["depends_on"]
+    assert bff_deps["auth-service"]["condition"] == "service_healthy"
+    assert bff_deps["core-api"]["condition"] == "service_healthy"
     assert bff_deps["redis"]["condition"] == "service_healthy"
 
     frontend_deps = services["frontend"]["depends_on"]
-    assert frontend_deps["bff"]["condition"] == "service_healthy"
+    assert frontend_deps["web-backend"]["condition"] == "service_healthy"
     frontend_hc = " ".join(services["frontend"]["healthcheck"]["test"])
     assert "127.0.0.1" in frontend_hc
 
@@ -119,7 +119,15 @@ def test_compose_health_checks_run_every_minute_after_a_fast_start() -> None:
     """SET-03: frequent checks only while starting, so the logs stay readable afterwards."""
     services = _load_compose(COMPOSE_PATH)["services"]
     checks = {name: cfg["healthcheck"] for name, cfg in services.items() if "healthcheck" in cfg}
-    assert set(checks) == {"db", "auth", "redis", "recipe-tools", "api", "bff", "frontend"}
+    assert set(checks) == {
+        "database",
+        "auth-service",
+        "redis",
+        "recipe-search",
+        "core-api",
+        "web-backend",
+        "frontend",
+    }
     for name, check in checks.items():
         assert check["interval"] == "1m", name
         assert check["start_interval"] == "2s", name
@@ -134,35 +142,37 @@ def test_compose_secrets_and_env_isolation() -> None:
     gemini_services = [
         name for name, cfg in services.items() if "GEMINI_API_KEY" in cfg.get("environment", {})
     ]
-    assert gemini_services == ["api", "worker"]
+    assert gemini_services == ["core-api", "meal-plan-worker"]
 
     gemini_model_services = [
         name for name, cfg in services.items() if "GEMINI_MODEL" in cfg.get("environment", {})
     ]
-    assert gemini_model_services == ["api", "worker"]
+    assert gemini_model_services == ["core-api", "meal-plan-worker"]
 
     daily_limit_services = [
         name
         for name, cfg in services.items()
         if "DAILY_GENERATION_LIMIT" in cfg.get("environment", {})
     ]
-    assert daily_limit_services == ["api"]
+    assert daily_limit_services == ["core-api"]
 
     demo_daily_limit_services = [
         name
         for name, cfg in services.items()
         if "DEMO_DAILY_GENERATION_LIMIT" in cfg.get("environment", {})
     ]
-    assert demo_daily_limit_services == ["api"]
+    assert demo_daily_limit_services == ["core-api"]
 
-    assert services["api"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
-    assert services["api"]["environment"]["RECIPE_TOOLS_URL"] == "http://recipe-tools:8000/mcp"
+    assert services["core-api"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
+    assert (
+        services["core-api"]["environment"]["RECIPE_TOOLS_URL"] == "http://recipe-search:8000/mcp"
+    )
     recipe_tools_url_services = [
         name for name, cfg in services.items() if "RECIPE_TOOLS_URL" in cfg.get("environment", {})
     ]
-    assert recipe_tools_url_services == ["api"]
-    assert services["worker"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
-    assert services["worker"]["environment"]["DB_USER"] == "app"
+    assert recipe_tools_url_services == ["core-api"]
+    assert services["meal-plan-worker"]["environment"]["REDIS_URL"] == "redis://redis:6379/0"
+    assert services["meal-plan-worker"]["environment"]["DB_USER"] == "app"
 
     forbidden_worker_vars = {
         "POSTGRES_USER",
@@ -173,11 +183,11 @@ def test_compose_secrets_and_env_isolation() -> None:
         "GOTRUE_JWT_SECRET",
         "DEMO_PASSWORD",
     }
-    assert forbidden_worker_vars.isdisjoint(services["worker"]["environment"].keys())
-    worker_volumes = services["worker"].get("volumes", [])
+    assert forbidden_worker_vars.isdisjoint(services["meal-plan-worker"]["environment"].keys())
+    worker_volumes = services["meal-plan-worker"].get("volumes", [])
     assert not any("auth_key" in str(v) for v in worker_volumes)
 
-    bff_env = services["bff"]["environment"]
+    bff_env = services["web-backend"]["environment"]
     forbidden_bff_vars = {
         "POSTGRES_PASSWORD",
         "APP_DB_PASSWORD",
@@ -190,7 +200,7 @@ def test_compose_secrets_and_env_isolation() -> None:
         "GOTRUE_JWT_SECRET",
     }
     assert forbidden_bff_vars.isdisjoint(bff_env.keys())
-    bff_volumes = services["bff"].get("volumes", [])
+    bff_volumes = services["web-backend"].get("volumes", [])
     assert not any("auth_key" in str(v) for v in bff_volumes)
 
     assert "environment" not in services["frontend"]
@@ -201,7 +211,7 @@ def test_compose_secrets_and_env_isolation() -> None:
 def test_compose_recipe_tools_is_isolated_and_optional() -> None:
     """MCP-01, MCP-05: only the TheMealDB key, a health check, and nobody waits for it."""
     services = _load_compose(COMPOSE_PATH)["services"]
-    recipe_tools = services["recipe-tools"]
+    recipe_tools = services["recipe-search"]
     assert recipe_tools["build"] == {"context": "./backend"}
     assert recipe_tools["environment"] == {"MEALDB_API_KEY": "${MEALDB_API_KEY:-1}"}
     assert "app.recipe_tools.main:create_app" in recipe_tools["command"]
@@ -209,8 +219,8 @@ def test_compose_recipe_tools_is_isolated_and_optional() -> None:
     assert not {"user", "volumes", "depends_on", "ports"} & recipe_tools.keys()
     for name, cfg in services.items():
         # Recipes must work without the search (MCP-06), so no container waits for it.
-        assert "recipe-tools" not in cfg.get("depends_on", {}), name
-        if name != "recipe-tools":
+        assert "recipe-search" not in cfg.get("depends_on", {}), name
+        if name != "recipe-search":
             assert "MEALDB_API_KEY" not in cfg.get("environment", {}), name
 
 
@@ -233,7 +243,14 @@ def test_compose_images_override_covers_all_built_services_only() -> None:
     assert set(override.keys()) == {"services"}
 
     built_services = {name for name, cfg in base["services"].items() if "build" in cfg}
-    assert built_services == {"setup", "recipe-tools", "api", "worker", "bff", "frontend"}
+    assert built_services == {
+        "setup",
+        "recipe-search",
+        "core-api",
+        "meal-plan-worker",
+        "web-backend",
+        "frontend",
+    }
     assert set(override["services"].keys()) == built_services
 
     for name, cfg in override["services"].items():

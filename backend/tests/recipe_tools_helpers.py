@@ -129,7 +129,7 @@ class FakeMealDb:
 
 @contextmanager
 def running_recipe_tools_server(settings: RecipeToolsSettings) -> Iterator[str]:
-    """Run the real recipe-tools MCP server over localhost HTTP for tests."""
+    """Run the real recipe-search MCP server over localhost HTTP for tests."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

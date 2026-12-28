@@ -15,7 +15,7 @@
 ## How it works
 
 1. The core API saves a job in PostgreSQL, puts its ID on a Redis queue and answers `202` at once.
-2. The `worker` container takes the ID, asks Gemini for 21 short meals, and saves the plan.
+2. The `meal-plan-worker` container takes the ID, asks Gemini for 21 short meals, and saves the plan.
 3. The page asks for the job's status every 2 seconds until it ends, then opens the plan.
 4. A meal's full recipe is generated only when the user opens it, then saved.
 
@@ -62,7 +62,7 @@
 
 ## The worker container
 
-- **PLAN-27** `worker` uses the backend image and runs an RQ worker. It is on the networks `web` and `data`, starts after `setup` succeeds and `redis` is healthy, and publishes no port. It gets the database password of `app` and the Gemini settings. When stopped, it gets 10 seconds to finish. The `api` container gets the Redis address.
+- **PLAN-27** `meal-plan-worker` uses the backend image and runs an RQ worker. It is on the networks `web` and `data`, starts after `setup` succeeds and `redis` is healthy, and publishes no port. It gets the database password of `app` and the Gemini settings. When stopped, it gets 10 seconds to finish. The `core-api` container gets the Redis address.
 - **PLAN-28** Sessions and jobs share one Redis server but never the same keys.
 
 RQ's worker needs Linux, which the container provides. On Windows, tests call the job function directly, and one test through the real queue runs in CI.

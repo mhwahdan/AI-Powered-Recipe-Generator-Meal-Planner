@@ -4,7 +4,7 @@
 
 **Context.** The app needs accounts, passwords, access tokens and renewal. We compared writing this ourselves with Keycloak, Logto, FastAPI Users and Supabase Auth.
 
-**Decision.** Run the open-source Supabase Auth server, `supabase/gotrue:v2.200.0`, as one container named `auth`. We use only the auth server, not the rest of Supabase or its cloud service.
+**Decision.** Run the open-source Supabase Auth server, `supabase/gotrue:v2.200.0`, as one container named `auth-service`. We use only the auth server, not the rest of Supabase or its cloud service.
 
 - **Accounts:** it keeps them in its own schema, `auth`, in our PostgreSQL. Our code never reads that schema.
 - **Who calls it:** the BFF, for sign-up, sign-in, renewal and sign-out. The browser can't reach it.
