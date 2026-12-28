@@ -7,6 +7,7 @@ import { clearSessionAfterLogout, useBootstrapQuery } from "../api/bootstrap";
 import { getErrorMessage } from "../api/errors";
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
+import { BrandMark } from "./BrandMark";
 import styles from "./AppLayout.module.css";
 
 interface LogoutErrorState {
@@ -79,6 +80,7 @@ export function AppLayout({ children }: AppLayoutProps = {}) {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link to="/" className={styles.brand}>
+            <BrandMark />
             Meal Planner
           </Link>
 
@@ -125,7 +127,7 @@ export function AppLayout({ children }: AppLayoutProps = {}) {
             {bootstrap?.user ? <span className={styles.email}>{bootstrap.user.email}</span> : null}
             <Button
               type="button"
-              variant="secondary"
+              variant="onBrand"
               fullWidth={false}
               disabled={isSigningOut}
               loading={isSigningOut}

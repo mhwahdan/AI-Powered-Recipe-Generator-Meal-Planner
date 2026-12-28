@@ -196,8 +196,8 @@ export function RecipeCriteriaForm({
           What would you like? (optional)
         </label>
         <p id="notes-hint" className={styles.notesHint}>
-          Tell the AI more, such as &quot;quick, spicy, no mushrooms&quot;. Up to {MAX_NOTES_LENGTH}{" "}
-          characters. For diets, also tick the boxes above, because only those are checked.
+          For example, &quot;quick, spicy, no mushrooms&quot;. Up to {MAX_NOTES_LENGTH} characters.
+          For diets, also tick the boxes above, because only those are checked.
         </p>
         <textarea
           ref={(element) => {

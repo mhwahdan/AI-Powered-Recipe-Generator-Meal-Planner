@@ -4,7 +4,7 @@ import styles from "./Button.module.css";
 
 export interface ButtonProps {
   type?: "button" | "submit" | "reset";
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "danger" | "quiet" | "quietDanger" | "onBrand";
   fullWidth?: boolean;
   disabled?: boolean;
   ariaDisabled?: boolean;
@@ -29,12 +29,7 @@ export function Button({
   onClick,
   children,
 }: ButtonProps) {
-  const variantClass =
-    variant === "secondary"
-      ? styles.secondary
-      : variant === "danger"
-        ? styles.danger
-        : styles.primary;
+  const variantClass = styles[variant];
   const widthClass = fullWidth ? styles.fullWidth : styles.autoWidth;
   const isNativeDisabled = disabled || (loading && !ariaDisabled);
 

@@ -21,46 +21,50 @@ export function RecipeDetails({ recipe, headingLevel = "h2" }: RecipeDetailsProp
 
   return (
     <div className={styles.details}>
-      <RecipePhoto photo={recipe.photo} />
-      <div className={styles.meta}>
-        {duration ? <span className={styles.metaItem}>{duration}</span> : null}
-        <span className={styles.metaItem}>{formatServings(recipe.servings)}</span>
-        {recipe.calories_per_serving ? (
-          <span className={styles.metaItem}>
-            {formatCalories(recipe.calories_per_serving)} per serving (estimate)
-          </span>
+      <div className={styles.photo}>
+        <RecipePhoto photo={recipe.photo} />
+      </div>
+      <div className={styles.facts}>
+        <div className={styles.meta}>
+          {duration ? <span className={styles.metaItem}>{duration}</span> : null}
+          <span className={styles.metaItem}>{formatServings(recipe.servings)}</span>
+          {recipe.calories_per_serving ? (
+            <span className={styles.metaItem}>
+              {formatCalories(recipe.calories_per_serving)} per serving (estimate)
+            </span>
+          ) : null}
+        </div>
+
+        {recipe.dietary_tags.length > 0 ? (
+          <ul className={styles.tags} aria-label="Dietary tags">
+            {recipe.dietary_tags.map((tag) => (
+              <li key={tag} className={styles.tag}>
+                {formatDietLabel(tag)}
+              </li>
+            ))}
+          </ul>
         ) : null}
       </div>
 
-      {recipe.dietary_tags.length > 0 ? (
-        <ul className={styles.tags} aria-label="Dietary tags">
-          {recipe.dietary_tags.map((tag) => (
-            <li key={tag} className={styles.tag}>
-              {formatDietLabel(tag)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <section className={styles.section}>
+      <section className={`${styles.section} ${styles.ingredients}`}>
         <SectionHeading className={styles.heading}>Ingredients</SectionHeading>
         <ul className={styles.list}>
           {recipe.ingredients.map((ingredient, index) => (
-            <li key={`${ingredient.name}-${index}`} className={styles.listItem}>
+            <li key={`${ingredient.name}-${index}`} className={styles.ingredient}>
               <span className={styles.ingredientName}>{ingredient.name}</span>
               {ingredient.quantity ? (
-                <span className={styles.ingredientQuantity}> — {ingredient.quantity}</span>
+                <span className={styles.ingredientQuantity}>{ingredient.quantity}</span>
               ) : null}
             </li>
           ))}
         </ul>
       </section>
 
-      <section className={styles.section}>
+      <section className={`${styles.section} ${styles.method}`}>
         <SectionHeading className={styles.heading}>Instructions</SectionHeading>
         <ol className={styles.orderedList}>
           {steps.map((step, index) => (
-            <li key={index} className={styles.listItem}>
+            <li key={index} className={styles.step}>
               {step}
             </li>
           ))}

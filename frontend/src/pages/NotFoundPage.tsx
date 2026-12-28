@@ -16,7 +16,7 @@ export function NotFoundPage({ standalone = false }: NotFoundPageProps) {
 
   const content = (
     <>
-      <p className={styles.text}>The page you are looking for doesn&apos;t exist.</p>
+      <p className={styles.text}>There&apos;s nothing at this address.</p>
       <p className={styles.action}>
         <Link to="/">Go back home</Link>
       </p>

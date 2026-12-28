@@ -53,21 +53,18 @@
 }
 
 .tag {
-  padding: var(--space-1) var(--space-2);
+  padding: 0.125rem var(--space-2);
   background-color: var(--color-primary-subtle);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  color: var(--color-text);
+  color: var(--color-primary);
   font-size: var(--text-sm);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .allergyNote {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  max-width: 44rem;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   line-height: var(--line-height-base);
@@ -90,7 +87,6 @@
 .week {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -101,18 +97,15 @@
 .dayRow {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card);
+  gap: var(--space-4);
+  padding: var(--space-6) 0;
+  border-top: 3px solid var(--color-brand);
   min-width: 0;
 }
 
 .dayHeading {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   line-height: var(--line-height-tight);
   color: var(--color-text);
 }
@@ -126,37 +119,36 @@
 .dayMeals {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-5);
   min-width: 0;
 }
 
 @media (min-width: 900px) {
   .columnHeaders {
     display: grid;
-    grid-template-columns: 5.5rem repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-    padding: 0 var(--space-4);
+    grid-template-columns: 7rem repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+    padding-bottom: var(--space-2);
     font-size: var(--text-sm);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--color-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
   }
 
   .dayRow {
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-3);
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-5) 0;
+    border-top: 1px solid var(--color-border);
   }
 
-  .dayHeading {
-    padding-top: var(--space-3);
+  .columnHeaders + .dayRow {
+    border-top: 3px solid var(--color-brand);
   }
 
   .dayMeals {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
+    gap: var(--space-6);
   }
 }

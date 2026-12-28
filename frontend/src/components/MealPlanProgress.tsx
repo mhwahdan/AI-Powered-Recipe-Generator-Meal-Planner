@@ -26,8 +26,8 @@ export function MealPlanProgress({ job, progressRef }: MealPlanProgressProps) {
         </h2>
       </div>
       <p className={styles.progressText}>
-        This can take a couple of minutes. Leaving or reloading the page is fine — come back here
-        anytime to check your progress.
+        This can take a couple of minutes. Leaving or reloading the page is fine. Come back here
+        anytime to check on it.
       </p>
     </div>
   );

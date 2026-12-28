@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { MAX_INGREDIENTS, MAX_INGREDIENT_LENGTH, validateNewIngredient } from "../recipes/format";
+import { MAX_INGREDIENTS, validateNewIngredient } from "../recipes/format";
 import { Button } from "./Button";
 import { FormField } from "./FormField";
 import styles from "./IngredientListField.module.css";
@@ -128,7 +128,7 @@ export function IngredientListField({
               }
             }}
             onKeyDown={handleKeyDown}
-            hint={`Press Enter or click Add. Up to ${MAX_INGREDIENTS} ingredients (${MAX_INGREDIENT_LENGTH} characters each).`}
+            hint={`Add them one at a time, up to ${MAX_INGREDIENTS}.`}
             error={error}
             inputRef={setFieldRef}
           />

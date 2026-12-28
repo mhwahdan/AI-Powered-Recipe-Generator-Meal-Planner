@@ -1,43 +1,51 @@
 .page {
   min-height: 100dvh;
   display: flex;
+  flex-direction: column;
+}
+
+.intro {
+  padding: var(--space-6) var(--space-4);
+  background-color: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.brand {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+}
+
+.pitch {
+  margin: var(--space-4) 0 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.pitchDetail {
+  display: none;
 }
 
 .card {
   width: 100%;
-  max-width: var(--card-max-width);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card);
-  padding: var(--space-6);
+  max-width: calc(var(--card-max-width) + 2 * var(--space-4));
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4);
   overflow-wrap: anywhere;
-}
-
-@media (min-width: 480px) {
-  .card {
-    padding: var(--space-8);
-  }
 }
 
 .header {
   margin-bottom: var(--space-6);
 }
 
-.brand {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-primary);
-  letter-spacing: 0.01em;
-}
-
 .title {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   line-height: var(--line-height-tight);
   color: var(--color-text);
 }
@@ -56,9 +64,38 @@
 
 .footer {
   margin-top: var(--space-6);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-  text-align: center;
+}
+
+@media (min-width: 860px) {
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .intro {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-10) var(--space-12);
+  }
+
+  .pitch {
+    margin-top: auto;
+    max-width: 11ch;
+    font-size: clamp(2.5rem, 4.6vw, 4rem);
+    line-height: 1.05;
+  }
+
+  .pitchDetail {
+    display: block;
+    max-width: 26rem;
+    margin: var(--space-5) 0 auto;
+    color: var(--color-on-brand-muted);
+    font-size: var(--text-lg);
+  }
+
+  .card {
+    align-self: center;
+  }
 }

@@ -1,21 +1,27 @@
 .details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-text);
 }
 
 .metaItem {
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .tags {
@@ -28,9 +34,8 @@
 }
 
 .tag {
-  padding: var(--space-1) var(--space-2);
+  padding: 0.125rem var(--space-2);
   background-color: var(--color-primary-subtle);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   color: var(--color-primary);
   font-size: var(--text-sm);
@@ -41,13 +46,15 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .heading {
   margin: 0;
+  font-family: var(--font-display);
   font-size: var(--text-lg);
+  font-weight: 400;
   line-height: var(--line-height-tight);
   color: var(--color-text);
 }
@@ -55,24 +62,73 @@
 .list,
 .orderedList {
   margin: 0;
-  padding-left: var(--space-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
   min-width: 0;
 }
 
-.listItem {
-  color: var(--color-text);
-  font-size: var(--text-base);
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
+.ingredient {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
 }
 
 .ingredientName {
-  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ingredientQuantity {
+  max-width: 50%;
   color: var(--color-text-muted);
+  text-align: right;
+}
+
+.orderedList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  counter-reset: step;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  max-width: 40rem;
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+@media (min-width: 700px) {
+  .details {
+    grid-template:
+      "photo facts" auto
+      "photo method" auto
+      "ingredients method" 1fr
+      / minmax(0, 18rem) minmax(0, 1fr);
+    column-gap: var(--space-10);
+  }
+
+  .photo {
+    grid-area: photo;
+  }
+
+  .facts {
+    grid-area: facts;
+  }
+
+  .ingredients {
+    grid-area: ingredients;
+  }
+
+  .method {
+    grid-area: method;
+  }
 }

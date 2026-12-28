@@ -173,7 +173,7 @@ export function PlannedMealCard({ planId, day, slot, meal }: PlannedMealCardProp
             </Link>
             <Button
               type="button"
-              variant="secondary"
+              variant="quiet"
               fullWidth={false}
               disabled={isRemoving}
               loading={isRemoving}
@@ -187,7 +187,7 @@ export function PlannedMealCard({ planId, day, slot, meal }: PlannedMealCardProp
         ) : (
           <Button
             type="button"
-            variant="primary"
+            variant="quiet"
             fullWidth={false}
             buttonRef={getRecipeButtonRef}
             disabled={isCreating}

@@ -23,22 +23,18 @@
 .placeholder {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  max-width: 24rem;
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-primary-subtle);
-  border-radius: var(--radius-md);
+  gap: var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
 
 .icon {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
   flex-shrink: 0;
   fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 2;
+  stroke: currentcolor;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
