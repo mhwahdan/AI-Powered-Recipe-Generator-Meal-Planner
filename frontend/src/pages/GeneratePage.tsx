@@ -37,6 +37,7 @@ function snapshotCriteria(values: RecipeCriteriaValues): RecipeCriteriaValues {
   return {
     ingredients: [...values.ingredients],
     dietary_preferences: [...values.dietary_preferences],
+    notes: values.notes,
     servings: values.servings,
   };
 }
@@ -185,7 +186,8 @@ export function GeneratePage() {
     <div className={styles.page}>
       <Card title="Generate recipes">
         <p className={styles.intro}>
-          Add the ingredients you have or pick dietary preferences to get recipe ideas.
+          Add the ingredients you have, pick dietary preferences or describe what you feel like
+          eating to get recipe ideas.
         </p>
 
         <RecipeCriteriaForm

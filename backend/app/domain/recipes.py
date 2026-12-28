@@ -22,6 +22,7 @@ from app.shared.schemas import (
     Recipe,
     RecipeContent,
     RecipePage,
+    RecipePhoto,
 )
 
 MEAL_PLAN_ENTRY_RECIPE_FK = "fk_meal_plan_entries_recipe_id_recipes"
@@ -54,7 +55,9 @@ def recipe_row_to_schema(row: RecipeModel) -> Recipe:
         dietary_tags=[Diet(tag) for tag in row.dietary_tags],
         servings=row.servings,
         total_minutes=row.total_minutes,
+        calories_per_serving=row.calories_per_serving,
         inspired_by=[Inspiration.model_validate(item) for item in row.inspired_by],
+        photo=RecipePhoto.model_validate(row.photo) if row.photo is not None else None,
         rating=(
             Rating(
                 stars=row.rating.stars,

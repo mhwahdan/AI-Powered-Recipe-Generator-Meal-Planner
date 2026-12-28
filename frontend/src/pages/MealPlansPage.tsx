@@ -249,8 +249,8 @@ export function MealPlansPage() {
         ) : (
           <>
             <p className={styles.intro}>
-              Add ingredients or pick dietary preferences to generate a 7-day plan with breakfast,
-              lunch, and dinner.
+              Add ingredients, pick dietary preferences or describe what you like to generate a
+              7-day plan with breakfast, lunch, and dinner.
             </p>
 
             {infoNotice ? <FormMessage variant="info">{infoNotice}</FormMessage> : null}

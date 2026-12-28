@@ -65,6 +65,7 @@ def _to_meal_plan(row: MealPlanModel) -> MealPlan:
                 meal=MealType(entry.meal),
                 title=entry.title,
                 description=entry.description,
+                calories_per_serving=entry.calories_per_serving,
                 recipe_id=entry.recipe_id,
             )
             for entry in row.entries
@@ -219,6 +220,7 @@ async def create_or_get_entry_recipe(
     entry_id: UUID,
     now: Callable[[], datetime] | None = None,
     before_generate: Callable[[], Awaitable[None]] | None = None,
+    add_photo: Callable[[RecipeContent], Awaitable[RecipeContent]] | None = None,
 ) -> Recipe:
     """Return an entry's existing recipe or generate, save, and atomically link one (GEN-07)."""
     clock = now if now is not None else lambda: datetime.now(UTC)
@@ -243,8 +245,11 @@ async def create_or_get_entry_recipe(
         dietary_preferences=[Diet(diet) for diet in ctx.dietary_preferences],
         servings=ctx.servings,
         count=1,
+        calories_per_serving=ctx.calories_per_serving,
     )
     generated = (await recipe_generator.generate_recipes(ai_request))[0]
+    if add_photo is not None:
+        generated = await add_photo(generated)
 
     return await asyncio.to_thread(
         _save_and_link_or_fetch_winner,

@@ -26,7 +26,9 @@ def insert_recipe(
         dietary_tags=[tag.value for tag in content.dietary_tags],
         servings=content.servings,
         total_minutes=content.total_minutes,
+        calories_per_serving=content.calories_per_serving,
         inspired_by=[item.model_dump(mode="json") for item in content.inspired_by],
+        photo=content.photo.model_dump(mode="json") if content.photo is not None else None,
         created_at=created_at,
         ingredients=[
             RecipeIngredientModel(

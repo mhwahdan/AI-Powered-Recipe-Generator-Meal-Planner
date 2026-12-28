@@ -16,6 +16,7 @@ class MealPlanEntryContext:
     description: str
     dietary_preferences: list[str]
     servings: int
+    calories_per_serving: int | None
     recipe_id: UUID | None
 
 
@@ -92,6 +93,7 @@ def get_meal_plan_entry_for_user(
             MealPlanEntryModel.description,
             MealPlanModel.dietary_preferences,
             MealPlanModel.servings,
+            MealPlanEntryModel.calories_per_serving,
             MealPlanEntryModel.recipe_id,
         )
         .join(MealPlanModel, MealPlanEntryModel.meal_plan_id == MealPlanModel.id)
@@ -111,6 +113,7 @@ def get_meal_plan_entry_for_user(
         description=row.description,
         dietary_preferences=list(row.dietary_preferences),
         servings=row.servings,
+        calories_per_serving=row.calories_per_serving,
         recipe_id=row.recipe_id,
     )
 

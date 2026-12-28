@@ -11,7 +11,7 @@
 
 ## Requirements: fewer Gemini calls
 
-- **SAVE-01** A successful answer to `POST /api/recipes/generate` is kept in Redis for 24 hours. The same request then returns it without calling Gemini. Requests are the same if the ingredients match in any order, letter case or spacing, and the preferences, servings, count and model match. The answers hold no personal data, so they are shared between users.
+- **SAVE-01** A successful answer to `POST /api/recipes/generate` is kept in Redis for 24 hours. The same request then returns it without calling Gemini. Requests are the same if the ingredients match in any order, letter case or spacing, and the preferences, servings, count, note (step 7) and model match. The answers hold no personal data, so they are shared between users.
 - **SAVE-02** `GenerateRecipesRequest` gets the optional field `fresh`, false by default. With `fresh`, the kept answer is ignored and replaced. The Generate page shows a **Generate again** button after the results, which sends it.
 - **SAVE-03** Each user can start 40 generations a day, and the demo account 20. A day is a UTC day. One recipe request, one meal plan and one full recipe for a planned meal each count as one. Answers from the cache, and requests refused as invalid, don't count.
 - **SAVE-04** Above the limit, the response is `429` with the new code `daily_limit_reached`, and the page says when the user can try again. A meal plan over the limit is refused before a job is created.

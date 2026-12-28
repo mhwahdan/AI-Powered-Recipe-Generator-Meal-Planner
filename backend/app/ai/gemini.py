@@ -43,6 +43,7 @@ from app.ai.prompt import (
     build_recipe_user_input,
     validate_and_filter_recipes,
     validate_meal_plan,
+    with_notes_instruction,
 )
 from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
@@ -417,6 +418,7 @@ class GeminiRecipeGenerator:
             else:
                 system_instruction = RECIPE_SYSTEM_INSTRUCTION
                 user_input = build_recipe_user_input(request)
+            system_instruction = with_notes_instruction(system_instruction, request.notes)
         return await self._generate_structured(
             system_instruction=system_instruction,
             user_input=user_input,
@@ -428,7 +430,7 @@ class GeminiRecipeGenerator:
 
     async def generate_meal_plan(self, request: GenerateMealPlanRequest) -> GeneratedMealPlan:
         return await self._generate_structured(
-            system_instruction=MEAL_PLAN_SYSTEM_INSTRUCTION,
+            system_instruction=with_notes_instruction(MEAL_PLAN_SYSTEM_INSTRUCTION, request.notes),
             user_input=build_meal_plan_user_input(request),
             response_schema=build_meal_plan_response_schema(),
             parse_answer=lambda text: validate_meal_plan(text, request),

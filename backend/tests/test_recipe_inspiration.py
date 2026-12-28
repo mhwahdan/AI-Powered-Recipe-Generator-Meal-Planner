@@ -477,7 +477,9 @@ def test_ac_mcp_02_searches_first_two_distinct_concurrently_ranks_caches_and_red
                 body = resp.json()
 
                 # Both searches ran concurrently (started close together, only first 2 distinct).
-                assert sorted(search_ingredients_seen) == ["Chicken", "rice"]
+                assert sorted(search_ingredients_seen[:2]) == ["Chicken", "rice"]
+                # The generated recipe is then searched for a photo by its own ingredient (IMG-01).
+                assert search_ingredients_seen[2:] == ["tomato"]
                 assert abs(search_start_times["Chicken"] - search_start_times["rice"]) < 0.2
 
                 # Shared recipes come first (both best pos=1, deterministic id order: 1002, 1004),
@@ -495,13 +497,13 @@ def test_ac_mcp_02_searches_first_two_distinct_concurrently_ranks_caches_and_red
                 assert len(gen.calls) == 1
                 assert [r.recipe_id for r in gen.calls[0][1]] == expected_ids
 
-                # Verify cache v2 stores inspired_by and a repeat request skips MCP search.
+                # Verify the cache stores inspired_by and a repeat request skips MCP search.
                 cache_key = build_recipe_cache_key(
                     GenerateRecipesRequest.model_validate(payload),
                     model="test-model-mcp",
                 )
                 cached_json = json.loads(str(raw_redis.get(cache_key)))
-                assert cached_json["v"] == RECIPE_CACHE_VERSION == 2
+                assert cached_json["v"] == RECIPE_CACHE_VERSION
                 assert cached_json["inspired_by"] == body["inspired_by"]
 
                 searches_before = len(search_ingredients_seen)
@@ -880,7 +882,7 @@ def test_mcp_12_no_search_in_sample_mode_without_ingredients_at_limit_or_for_pla
     test_database_url: URL,
     test_redis_url: str,
 ) -> None:
-    """MCP-06, MCP-12: skip search in sample mode, no ingredients, at limit, and meal plans."""
+    """MCP-06, MCP-12, IMG-01: no inspiration search in these cases, only the photo search."""
     key = _TestKey()
     gen = _RecordingGenerator()
     user_id = uuid.uuid4()
@@ -914,10 +916,11 @@ def test_mcp_12_no_search_in_sample_mode_without_ingredients_at_limit_or_for_pla
                 )
                 assert r.status_code == 200
                 assert r.json()["inspired_by"] == []
+            assert fake_db.paths == []
 
-            # 2) No ingredients -> no search.
-            # 3) Over daily limit (429) -> no search.
-            # 4) Entry recipe for planned meal -> no search.
+            # 2) No ingredients -> no inspiration search.
+            # 3) Over daily limit (429) -> no search at all.
+            # 4) Entry recipe for planned meal -> no inspiration search.
             plan_id = uuid.uuid4()
             entry_id = uuid.uuid4()
             with db_engine.begin() as conn:
@@ -970,6 +973,11 @@ def test_mcp_12_no_search_in_sample_mode_without_ingredients_at_limit_or_for_pla
                 )
                 assert entry.status_code == 200
                 assert entry.json()["inspired_by"] == []
+                assert all(not call[1] for call in gen.calls)
+                # Only the photo search ran, with the generated recipe's own ingredient.
+                searches_before_limit = list(fake_db.paths)
+                assert len(searches_before_limit) == 2
+                assert all(path.endswith("i=tomato") for path in searches_before_limit)
 
                 # Daily limit (2) is now exhausted -> 429 must skip search too.
                 over_limit = client.post(
@@ -979,7 +987,7 @@ def test_mcp_12_no_search_in_sample_mode_without_ingredients_at_limit_or_for_pla
                 )
                 assert over_limit.status_code == 429
 
-            assert fake_db.paths == []
+            assert fake_db.paths == searches_before_limit
     finally:
         fake_db.stop()
 
@@ -1208,6 +1216,8 @@ def test_ac_mcp_05_bff_passes_inspired_by_and_rejects_bad_url(
         "dietary_tags": [],
         "servings": 2,
         "total_minutes": 15,
+        "calories_per_serving": None,
+        "photo": None,
         "inspired_by": [valid_item],
     }
     generated_body = {"recipes": [recipe_body], "inspired_by": [valid_item]}

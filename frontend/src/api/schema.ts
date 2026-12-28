@@ -342,12 +342,17 @@ export interface components {
         };
         /** @enum {string} */
         Diet: "vegetarian" | "vegan" | "pescatarian" | "gluten_free" | "dairy_free" | "nut_free" | "halal" | "kosher" | "low_carb";
-        /** @description Needs at least one ingredient or dietary preference. */
+        /** @description Needs at least one ingredient, dietary preference or note. */
         GenerateRecipesRequest: {
             /** @default [] */
             ingredients: string[];
             /** @default [] */
             dietary_preferences: components["schemas"]["Diet"][];
+            /**
+             * @description What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
+             * @default null
+             */
+            notes: string | null;
             /** @default 2 */
             servings: number;
             /** @default 3 */
@@ -365,6 +370,15 @@ export interface components {
             title: string;
             url: string;
         };
+        /** @description A photo of a similar real dish on TheMealDB, not of the generated recipe. */
+        RecipePhoto: {
+            /** @description Name of the dish in the photo. */
+            title: string;
+            /** @description The dish's page, on https://www.themealdb.com/. */
+            url: string;
+            /** @description The picture, on https://www.themealdb.com/images/. */
+            image_url: string;
+        };
         RecipeContent: {
             title: string;
             /** @description One step per line. */
@@ -373,6 +387,13 @@ export interface components {
             dietary_tags: components["schemas"]["Diet"][];
             servings: number;
             total_minutes: number | null;
+            /**
+             * @description Estimated kcal in one serving.
+             * @default null
+             */
+            calories_per_serving: number | null;
+            /** @default null */
+            photo: components["schemas"]["RecipePhoto"] | null;
             /** @default [] */
             inspired_by: components["schemas"]["Inspiration"][];
         };
@@ -395,6 +416,9 @@ export interface components {
             dietary_tags: components["schemas"]["Diet"][];
             servings: number;
             total_minutes: number | null;
+            /** @description Estimated kcal in one serving. */
+            calories_per_serving: number | null;
+            photo: components["schemas"]["RecipePhoto"] | null;
             inspired_by: components["schemas"]["Inspiration"][];
             /** @description Always null until step 4. */
             rating: components["schemas"]["Rating"] | null;
@@ -411,12 +435,17 @@ export interface components {
             stars: number;
             comment?: string | null;
         };
-        /** @description Needs at least one ingredient or dietary preference. */
+        /** @description Needs at least one ingredient, dietary preference or note. */
         GenerateMealPlanRequest: {
             /** @default [] */
             ingredients: string[];
             /** @default [] */
             dietary_preferences: components["schemas"]["Diet"][];
+            /**
+             * @description What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
+             * @default null
+             */
+            notes: string | null;
             /** @default 2 */
             servings: number;
         };
@@ -459,6 +488,8 @@ export interface components {
             entry_id: string;
             title: string;
             description: string;
+            /** @description Estimated kcal in one serving. */
+            calories_per_serving: number | null;
             /** Format: uuid */
             recipe_id: string | null;
         };
@@ -467,6 +498,8 @@ export interface components {
             breakfast: components["schemas"]["PlannedMeal"];
             lunch: components["schemas"]["PlannedMeal"];
             dinner: components["schemas"]["PlannedMeal"];
+            /** @description Estimated kcal for one serving of all three meals. Null if any estimate is missing. */
+            calories_per_person: number | null;
         };
         MealPlanWeek: {
             /** Format: uuid */

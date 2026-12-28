@@ -2,6 +2,7 @@ import type { Diet } from "../api/recipes";
 
 export const MAX_INGREDIENTS = 30;
 export const MAX_INGREDIENT_LENGTH = 60;
+export const MAX_NOTES_LENGTH = 500;
 export const MIN_SERVINGS = 1;
 export const MAX_SERVINGS = 12;
 export const DEFAULT_SERVINGS = 2;
@@ -11,12 +12,18 @@ export const MAX_PAGE = 10000;
 export const MAX_RATING_COMMENT_LENGTH = 1000;
 export const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
-export const RECIPE_CRITERIA_FIELDS = ["ingredients", "dietary_preferences", "servings"] as const;
+export const RECIPE_CRITERIA_FIELDS = [
+  "ingredients",
+  "dietary_preferences",
+  "notes",
+  "servings",
+] as const;
 export type RecipeCriteriaField = (typeof RECIPE_CRITERIA_FIELDS)[number];
 
 export interface RecipeCriteriaValues {
   ingredients: string[];
   dietary_preferences: Diet[];
+  notes: string | null;
   servings: number;
 }
 
@@ -123,6 +130,12 @@ export function formatDuration(minutes: number | null): string | null {
 
 export function formatServings(servings: number): string {
   return servings === 1 ? "1 serving" : `${servings} servings`;
+}
+
+const calorieFormatter = new Intl.NumberFormat("en-US");
+
+export function formatCalories(calories: number): string {
+  return `About ${calorieFormatter.format(calories)} kcal`;
 }
 
 export function parseInstructionSteps(instructions: string): string[] {

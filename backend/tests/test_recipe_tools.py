@@ -81,12 +81,40 @@ def test_client_lists_exactly_the_two_tools(server_url: str) -> None:
 
 
 def test_search_returns_at_most_ten_ids_and_titles(server_url: str, mealdb: FakeMealDb) -> None:
-    """AC-MCP-01, MCP-02: up to 10 matches, each with an ID and a title only."""
+    """AC-MCP-01, MCP-02: up to 10 matches, each with an ID, a title and a photo address."""
     mealdb.answer(_matches(21))
     recipes = _ok(_call(server_url, "search_recipes", {"ingredient": " chicken "}))["recipes"]
     assert len(recipes) == 10
-    assert recipes[0] == {"recipe_id": "50000", "title": "Chicken dish 0"}
+    assert recipes[0] == {
+        "recipe_id": "50000",
+        "title": "Chicken dish 0",
+        "image_url": None,  # The fake photo address is not on TheMealDB.
+    }
     assert mealdb.query() == {"i": ["chicken"]}
+
+
+def test_img_02_search_keeps_only_photo_addresses_on_themealdb(
+    server_url: str, mealdb: FakeMealDb
+) -> None:
+    """IMG-02: only HTTPS photo addresses under TheMealDB's image folder are passed on."""
+    good = "https://www.themealdb.com/images/media/meals/a1.jpg"
+    addresses = [
+        good,
+        "http://www.themealdb.com/images/a.jpg",
+        "https://evil.example/images/a.jpg",
+        "https://www.themealdb.com.evil.example/images/a.jpg",
+        "https://www.themealdb.com/other/a.jpg",
+        "javascript:alert(1)",
+        None,
+    ]
+    mealdb.answer(
+        [
+            {"idMeal": str(1000 + n), "strMeal": f"Dish {n}", "strMealThumb": address}
+            for n, address in enumerate(addresses)
+        ]
+    )
+    recipes = _ok(_call(server_url, "search_recipes", {"ingredient": "beef"}))["recipes"]
+    assert [item["image_url"] for item in recipes] == [good, *[None] * 6]
 
 
 def test_get_recipe_skips_blank_slots_and_keeps_missing_measures(

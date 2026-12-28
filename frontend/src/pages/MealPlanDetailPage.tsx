@@ -19,7 +19,13 @@ import { ErrorState } from "../components/ErrorState";
 import { PlannedMealCard } from "../components/PlannedMealCard";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { useRetryFocus } from "../hooks/useRetryFocus";
-import { formatDietLabel, formatServings, formatShortDate, isValidUuid } from "../recipes/format";
+import {
+  formatCalories,
+  formatDietLabel,
+  formatServings,
+  formatShortDate,
+  isValidUuid,
+} from "../recipes/format";
 import styles from "./MealPlanDetailPage.module.css";
 
 function getReturnListPath(state: unknown): string {
@@ -255,7 +261,7 @@ export function MealPlanDetailPage() {
 
         <p className={styles.allergyNote} role="note">
           These meals are AI-generated. Always check the ingredients if you have food allergies or
-          dietary restrictions.
+          dietary restrictions. Calories are estimates for one serving of each meal.
         </p>
 
         <div className={styles.actions}>
@@ -289,9 +295,16 @@ export function MealPlanDetailPage() {
             className={styles.dayRow}
             aria-labelledby={`meal-plan-day-${day.day}`}
           >
-            <h2 id={`meal-plan-day-${day.day}`} className={styles.dayHeading}>
-              Day {day.day}
-            </h2>
+            <div>
+              <h2 id={`meal-plan-day-${day.day}`} className={styles.dayHeading}>
+                Day {day.day}
+              </h2>
+              {day.calories_per_person ? (
+                <p className={styles.dayCalories}>
+                  {formatCalories(day.calories_per_person)} per person
+                </p>
+              ) : null}
+            </div>
             <div className={styles.dayMeals}>
               <PlannedMealCard
                 planId={plan.id}

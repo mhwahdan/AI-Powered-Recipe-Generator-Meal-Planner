@@ -25,6 +25,7 @@ from app.api.dependencies import (
     get_recipe_generator,
     map_ai_error,
 )
+from app.api.recipe_photos import add_similar_photos
 from app.api.settings import ApiSettings
 from app.db.session import DatabaseRuntime
 from app.domain import (
@@ -37,7 +38,7 @@ from app.domain import get_meal_plan as get_saved_meal_plan
 from app.domain import list_meal_plans as list_saved_meal_plans
 from app.domain import unlink_entry_recipe as unlink_meal_entry_recipe
 from app.shared.errors import AppError, Error
-from app.shared.schemas import MealPlan, MealPlanPage, Recipe, User
+from app.shared.schemas import MealPlan, MealPlanPage, Recipe, RecipeContent, User
 
 router = APIRouter(tags=["meal-plans"])
 logger = logging.getLogger(__name__)
@@ -162,6 +163,14 @@ async def create_entry_recipe(
         if not allowed:
             raise DailyLimitReachedError()
 
+    async def _add_photo(recipe: RecipeContent) -> RecipeContent:
+        recipes = await add_similar_photos(
+            settings.recipe_tools_url,
+            [recipe],
+            timeout_seconds=settings.recipe_search_timeout_seconds,
+        )
+        return recipes[0]
+
     try:
         return await create_or_get_entry_recipe(
             db_runtime=db_runtime,
@@ -170,6 +179,7 @@ async def create_entry_recipe(
             plan_id=plan_id,
             entry_id=entry_id,
             before_generate=None if settings.sample_mode else _before_generate,
+            add_photo=None if settings.sample_mode else _add_photo,
         )
     except DailyLimitReachedError:
         raise daily_limit_error() from None

@@ -16,6 +16,7 @@ class NewMealPlanEntry:
     meal: str
     title: str
     description: str
+    calories_per_serving: int | None = None
 
 
 def insert_queued_job(
@@ -166,6 +167,7 @@ def complete_running_job_with_plan(
                 "meal": entry.meal,
                 "title": entry.title,
                 "description": entry.description,
+                "calories_per_serving": entry.calories_per_serving,
                 "recipe_id": None,
             }
             for entry in entries

@@ -7,6 +7,8 @@ import pytest
 from app.bff.meal_plans import build_meal_plan_week, build_meal_plans_view
 from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError
 
+CALORIES = {"breakfast": 400, "lunch": 600, "dinner": 750}
+
 
 def _make_job_payload(job_id: uuid.UUID | None = None, status: str = "queued") -> dict[str, Any]:
     return {
@@ -45,6 +47,7 @@ def _make_entries(*, linked_recipe_id: uuid.UUID | None = None) -> list[dict[str
                     "title": f"Day {day} {meal.title()}",
                     "description": f"Tasty {meal} for day {day}.",
                     "recipe_id": recipe_id,
+                    "calories_per_serving": CALORIES[meal],
                 }
             )
     return entries
@@ -110,10 +113,21 @@ def test_ac_plan_10_build_meal_plan_week_orders_scrambled_entries_into_7_days() 
             assert str(actual.entry_id) == expected["id"]
             assert actual.title == expected["title"]
             assert actual.description == expected["description"]
+            assert actual.calories_per_serving == expected["calories_per_serving"]
             expected_recipe = (
                 str(linked_recipe_id) if (day.day == 1 and slot == "breakfast") else None
             )
             assert (str(actual.recipe_id) if actual.recipe_id else None) == expected_recipe
+
+
+def test_cal_03_day_total_adds_three_meals_and_is_unknown_when_one_is_missing() -> None:
+    """CAL-03: a day's total is one serving of each meal, or null when an estimate is missing."""
+    entries = _make_entries()
+    next(e for e in entries if e["day"] == 2 and e["meal"] == "lunch")["calories_per_serving"] = (
+        None
+    )
+    week = build_meal_plan_week({**_make_plan_summary(), "entries": entries})
+    assert [day.calories_per_person for day in week.days] == [1750, None, *[1750] * 5]
 
 
 def test_build_meal_plan_week_rejects_duplicate_slot_missing_slot_and_wrong_count() -> None:

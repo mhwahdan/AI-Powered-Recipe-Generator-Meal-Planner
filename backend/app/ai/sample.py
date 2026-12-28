@@ -21,6 +21,7 @@ from app.shared.schemas import (
     Ingredient,
     MealType,
     RecipeContent,
+    RecipePhoto,
 )
 
 DEFAULT_SAMPLE_PLAN_DELAY_SECONDS = 3.0
@@ -48,6 +49,17 @@ def _count_matching_ingredients(
         if any(tokens_contain_phrase(tokens, phrase) for tokens in ingredient_tokens):
             matches += 1
     return matches
+
+
+def _sample_photo(sample: SampleRecipe) -> RecipePhoto | None:
+    if sample.similar_dish is None:
+        return None
+    meal_id, title, file_name = sample.similar_dish
+    return RecipePhoto(
+        title=title,
+        url=f"https://www.themealdb.com/meal/{meal_id}",
+        image_url=f"https://www.themealdb.com/images/media/meals/{file_name}",
+    )
 
 
 class SampleRecipeGenerator:
@@ -109,6 +121,8 @@ class SampleRecipeGenerator:
                     "dietary_tags": list(request.dietary_preferences),
                     "servings": 2,
                     "total_minutes": sample.total_minutes,
+                    "calories_per_serving": sample.calories_per_serving,
+                    "photo": _sample_photo(sample),
                 }
             )
             if not recipe_passes_dietary_check(recipe, request.dietary_preferences):
@@ -159,6 +173,7 @@ class SampleRecipeGenerator:
                         title=chosen.title,
                         description=chosen.description,
                         main_ingredients=list(chosen.main_ingredients),
+                        calories_per_serving=chosen.calories_per_serving,
                     )
                 )
 

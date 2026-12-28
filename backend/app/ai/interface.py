@@ -7,6 +7,7 @@ from pydantic import BaseModel, BeforeValidator, Field
 
 from app.shared.recipe_search import SourceRecipe
 from app.shared.schemas import (
+    Calories,
     Diet,
     GenerateMealPlanRequest,
     GenerateRecipesRequest,
@@ -65,6 +66,7 @@ class GeneratedMeal(BaseModel):
         list[Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=100)]],
         Field(min_length=1, max_length=20),
     ]
+    calories_per_serving: Calories = None
 
 
 class GeneratedMealPlan(BaseModel):
@@ -79,6 +81,7 @@ class MealRecipeRequest:
     dietary_preferences: list[Diet]
     servings: int
     count: int = 1
+    calories_per_serving: int | None = None
 
 
 class RecipeGenerator(Protocol):
