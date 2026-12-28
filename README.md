@@ -10,7 +10,7 @@ Without a `GEMINI_API_KEY`, the app runs in sample mode with fixed data so you c
 
 ![Generate recipes page with ingredient chips, dietary preference checkboxes, and generated recipe cards](docs/images/generate.png)
 
-Start everything from the repository root with one command (no `.env` file needed):
+Clone the repository (`git clone https://github.com/mhwahdan/AI-Powered-Recipe-Generator-Meal-Planner.git`), enter the folder, and start everything with one command (no `.env` file needed):
 
 ```sh
 docker compose up --build
@@ -20,11 +20,20 @@ Then open `http://localhost:8080` and click **Try the demo account**.
 
 ## Getting started
 
-Docker with Docker Compose is the only thing to install. No `.env` file is needed.
+Git and Docker (with Docker Compose) are the only things to install. No `.env` file is needed.
 
 ### Try it in sample mode (fresh clone)
 
-1. Start the app from the repository root (Unix shell and PowerShell use the same command):
+1. Clone the repository and move into the folder (same command in Unix shell and PowerShell):
+
+   ```sh
+   git clone https://github.com/mhwahdan/AI-Powered-Recipe-Generator-Meal-Planner.git
+   cd AI-Powered-Recipe-Generator-Meal-Planner
+   ```
+
+   **What you should see:** a new `AI-Powered-Recipe-Generator-Meal-Planner` folder containing `compose.yaml` and `.env.example`, with your shell inside it.
+
+2. Start the app (Unix shell and PowerShell use the same command):
 
    ```sh
    docker compose up --build
@@ -32,23 +41,23 @@ Docker with Docker Compose is the only thing to install. No `.env` file is neede
 
    **What you should see:** the first start takes a few minutes while Docker downloads images and builds containers. `setup` runs migrations and exits cleanly (`0`). The other services become healthy and stay running.
 
-2. Open `http://localhost:8080` in your browser.
+3. Open `http://localhost:8080` in your browser.
 
    **What you should see:** you are redirected to `/login`. Click **Try the demo account** (or click **Create an account** on `/register`). You land on `/` with the header, the email `demo@example.com`, and a notice saying sample mode is on.
 
-3. Generate and save a recipe. Add an ingredient such as `tomato` or choose a dietary preference, then click **Generate recipes**.
+4. Generate and save a recipe. Add an ingredient such as `tomato` or choose a dietary preference, then click **Generate recipes**.
 
    **What you should see:** up to 3 sample recipes appear with an AI-generated notice and a **Save** button on each card. Click **Save**, then **View saved recipe**.
 
-4. Rate the recipe. Choose 1 to 5 stars, add an optional comment, and click **Save rating**.
+5. Rate the recipe. Choose 1 to 5 stars, add an optional comment, and click **Save rating**.
 
    **What you should see:** a confirmation message shows the saved rating. Opening **Saved recipes** lists the recipe with its star rating.
 
-5. Create a weekly meal plan. Open **Meal plans**, enter ingredients or dietary preferences, and click **Generate meal plan**.
+6. Create a weekly meal plan. Open **Meal plans**, enter ingredients or dietary preferences, and click **Generate meal plan**.
 
    **What you should see:** a progress message appears for about 3 seconds (and stays if you reload the page), then the 7-day plan opens with 21 meals. Click **Get full recipe** on any meal to generate, save and open its full recipe.
 
-6. Check your stats. Open **Stats**.
+7. Check your stats. Open **Stats**.
 
    **What you should see:** totals for saved recipes, meal plans, recipes saved in the last 7 days, average rating, bar charts for top ingredients and diets, and links to your highest-rated recipes.
 
@@ -467,7 +476,7 @@ Each generation has one total time limit (**60 seconds** for recipes and meal re
 
 ### Real Gemini test results
 
-All main features were tried by hand with the real Gemini API: generating recipes, generating recipes inspired by TheMealDB, creating a weekly meal plan, and opening the full recipe of a planned meal. In testing weekly meal plans with the default model (`gemini-3.5-flash-lite`), **7 of 9** succeeded in under 10 seconds each. One failed because Google returned `503` (overloaded) while retries were turned off for that test. One was refused by the app's own checks; the exact cause is unknown because the log did not record which check fired at the time (it now logs both the reason and the diet).
+All main features were tried by hand with the real Gemini API: generating recipes, generating recipes inspired by TheMealDB, creating a weekly meal plan, and opening the full recipe of a planned meal. In testing weekly meal plans with the default model (`gemini-3.5-flash-lite`), **7 of 9** succeeded in under 10 seconds each. One failed because Google returned `503` (overloaded) while retries were turned off for that test. One was refused by the app's own checks; the exact cause is unknown because the log did not record which check fired at the time (it now logs both the reason and the diet). In the last check (5 requests, with retries off), Google's overload error (`503`) happened again for 1 of 5 requests, one other request took 45 seconds for a reason we did not find, and the others took 2 to 9 seconds.
 
 ## Known limits
 
