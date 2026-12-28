@@ -1,4 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+import { expect, type Page, test } from "@playwright/test";
+
+// Register a fresh account so parallel workers creating meal plans on the shared demo account
+// cannot hide the Meal plans form while a job is active.
+async function registerFreshAccount(page: Page) {
+  const email = `not-found-e2e-${randomUUID()}@example.com`;
+  await page.goto("/register");
+  await expect(page.getByRole("heading", { name: "Create an account", level: 1 })).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("ValidPassword123!");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+}
 
 test("FIN-01: unknown address shows Page not found signed out and signed in", async ({ page }) => {
   const notFoundHeading = page.getByRole("heading", { name: "Page not found", level: 1 });
@@ -86,11 +101,7 @@ test("FIN-02: background refresh error on Meal plans does not steal focus from i
   page,
   context,
 }) => {
-  await page.goto("/");
-  await expect(page).toHaveURL("/login");
-  await page.getByRole("button", { name: "Try the demo account" }).click();
-  await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Generate recipes", level: 1 })).toBeVisible();
+  await registerFreshAccount(page);
 
   await page
     .getByRole("navigation", { name: "Main" })
