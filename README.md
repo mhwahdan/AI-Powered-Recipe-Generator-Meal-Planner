@@ -567,8 +567,11 @@ npm ci
 npm run lint
 npm run format:check
 npm run typecheck
+npm test
 npm run build
 ```
+
+`npm test` runs the unit tests in `frontend/tests`. They need no containers and no browser.
 
 ### Browser tests
 
@@ -603,7 +606,7 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the
 
 - `secrets`: Gitleaks scan of full Git history using [`.gitleaks.toml`](.gitleaks.toml).
 - `backend`: ruff lint and format, mypy, import-linter and `pytest` against `compose.test.yaml`.
-- `frontend`: ESLint, Prettier, TypeScript typecheck and Vite build.
+- `frontend`: ESLint, Prettier, TypeScript typecheck, Vitest unit tests and Vite build.
 - `contracts`: OpenAPI validation and generated `frontend/src/api/schema.ts` drift check.
 - `app`: builds and starts `compose.yaml` without `.env`, checks health endpoints, runs Playwright, Schemathesis and the real meal plan worker check.
 - `scale`: runs `compose.yaml` with `--scale web-backend=2 --scale core-api=2` and [`scripts/check_scale.py`](scripts/check_scale.py).
