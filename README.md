@@ -134,7 +134,7 @@ Copy [`.env.example`](.env.example) to `.env` to override defaults.
 | `COOKIE_SECURE` | `false` | `bff` | Adds the `Secure` flag to the session cookie. Set `true` over HTTPS |
 | `DEMO_ACCOUNT_ENABLED` | `true` | `bff` | Turns the demo account and `POST /bff/auth/demo` on or off |
 | `DEMO_PASSWORD` | `local-dev-demo-password` | `bff` | Password `bff` uses for `demo@example.com` (8 characters to 72 UTF-8 bytes) |
-| `IMAGE_TAG` | `latest` | `compose.images.yaml` | Image tag when running published images (use `main` until a version tag exists) |
+| `IMAGE_TAG` | `latest` | `compose.images.yaml` | Image tag when running published images: `latest` is the newest release, `main` the newest state of `main` |
 
 See [`.env.example`](.env.example) for internal URLs and test port overrides.
 
@@ -489,14 +489,22 @@ All main features were tried by hand with the real Gemini API: generating recipe
 
 ## Published images
 
-CI builds and publishes public container images for `linux/amd64` and `linux/arm64` after every green push to `main`:
+CI builds and publishes public container images for `linux/amd64` and `linux/arm64` after every green push to `main` and for every version tag:
 
 - `ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend`
 - `ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/frontend`
 
-Each green push to `main` tags both images with `main` and the full commit ID. No version release exists yet; the `latest` tag is created only when a version tag such as `v1.0.0` is pushed.
+Each green push to `main` tags both images with `main` and the full commit ID. Each release also gets its version as a tag, and `latest` is the newest release. `v1.0.0` is the first [release](https://github.com/mhwahdan/AI-Powered-Recipe-Generator-Meal-Planner/releases).
 
-If you have only `compose.yaml` and `compose.images.yaml` in a folder and no local images, run with `IMAGE_TAG=main`:
+If you have only `compose.yaml` and `compose.images.yaml` in a folder and no local images, start the newest release (Unix shell and PowerShell use the same command):
+
+```sh
+docker compose -f compose.yaml -f compose.images.yaml up --no-build
+```
+
+**What you should see:** Docker pulls the published images instead of building them, starts the stack at `http://localhost:8080`, and **Try the demo account** signs you in.
+
+To run the newest state of `main` instead, set `IMAGE_TAG`:
 
 Unix shell:
 
@@ -510,8 +518,6 @@ PowerShell:
 $env:IMAGE_TAG = "main"
 docker compose -f compose.yaml -f compose.images.yaml up --no-build
 ```
-
-**What you should see:** Docker pulls the published images instead of building them, starts the stack at `http://localhost:8080`, and **Try the demo account** signs you in.
 
 ## Tests and checks
 
