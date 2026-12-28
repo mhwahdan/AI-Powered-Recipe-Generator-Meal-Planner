@@ -51,6 +51,54 @@
   color: var(--color-error-text);
 }
 
+.notesField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.notesLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.notesHint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 5.5rem;
+  padding: var(--space-2) var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.textarea:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+  border-color: var(--color-focus);
+}
+
+.textareaInvalid {
+  border-color: var(--color-error);
+}
+
+.textareaInvalid:focus-visible {
+  outline-color: var(--color-error);
+  border-color: var(--color-error);
+}
+
 .servingsWrap {
   max-width: 12rem;
 }

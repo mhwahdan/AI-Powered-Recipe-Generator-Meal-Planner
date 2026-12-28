@@ -13,6 +13,7 @@ import httpx2
 
 from app.recipe_tools.settings import RecipeToolsSettings
 from app.shared.recipe_search import RecipeMatch, SourceIngredient, SourceRecipe
+from app.shared.schemas import validate_photo_url
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,11 @@ def _to_match(meal: object) -> RecipeMatch | None:
     title = _clean_line(meal.get("strMeal"), 200)
     if not _is_recipe_id(recipe_id) or not title:
         return None
-    return RecipeMatch(recipe_id=str(recipe_id), title=title)
+    return RecipeMatch(
+        recipe_id=str(recipe_id),
+        title=title,
+        image_url=_to_image_url(meal.get("strMealThumb")),
+    )
 
 
 def _to_recipe(meal: object, recipe_id: str) -> SourceRecipe:
@@ -143,6 +148,15 @@ def _to_recipe(meal: object, recipe_id: str) -> SourceRecipe:
         instructions=instructions,
         url=f"{RECIPE_PAGE_URL}{recipe_id}",
     )
+
+
+def _to_image_url(value: object) -> str | None:
+    """Keep the photo only if it is a plain link to TheMealDB's own pictures (IMG-03)."""
+    try:
+        checked = validate_photo_url(value)
+    except ValueError:
+        return None
+    return checked if isinstance(checked, str) and len(checked) <= 500 else None
 
 
 def _is_recipe_id(value: object) -> bool:

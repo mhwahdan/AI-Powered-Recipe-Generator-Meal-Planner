@@ -278,6 +278,7 @@ def execute_meal_plan_job(
             meal=meal.meal.value,
             title=meal.title,
             description=meal.description,
+            calories_per_serving=meal.calories_per_serving,
         )
         for meal in generated.meals
     ]

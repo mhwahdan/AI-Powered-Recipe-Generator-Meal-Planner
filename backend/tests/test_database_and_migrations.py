@@ -227,6 +227,8 @@ def test_recipes_migration_schema_constraints_and_index(empty_database_url: URL)
                 "servings": ("integer", None, "NO"),
                 "total_minutes": ("integer", None, "YES"),
                 "inspired_by": ("json", None, "NO"),
+                "calories_per_serving": ("integer", None, "YES"),
+                "photo": ("json", None, "YES"),
                 "created_at": ("timestamp with time zone", None, "NO"),
             }
 
@@ -553,6 +555,7 @@ def test_meal_plans_migration_schema_constraints_and_indexes(empty_database_url:
                 "title": ("character varying", 200, "NO"),
                 "description": ("text", None, "NO"),
                 "recipe_id": ("uuid", None, "YES"),
+                "calories_per_serving": ("integer", None, "YES"),
             }
 
             indexes = {
@@ -1023,10 +1026,6 @@ def test_inspired_by_migration_up_and_down_with_existing_recipes(
             ).scalar_one()
             assert raw_val == []
 
-        with Session(engine) as session:
-            recipe = get_recipe(session, user_id=user_id, recipe_id=existing_id)
-            assert recipe.inspired_by == []
-
         second_id = uuid.uuid4()
         sample_item = [
             {
@@ -1081,6 +1080,62 @@ def test_inspired_by_migration_up_and_down_with_existing_recipes(
                 .all()
             )
         assert values == [[], []]
+
+        upgrade_database(empty_database_url)
+        with Session(engine) as session:
+            recipe = get_recipe(session, user_id=user_id, recipe_id=existing_id)
+            assert recipe.inspired_by == []
+    finally:
+        engine.dispose()
+
+
+def test_cal_and_img_migrations_up_and_down_with_existing_recipes(empty_database_url: URL) -> None:
+    """GEN-09, CAL-04, IMG-05: 0006 and 0007 keep old recipes, check values and roll back."""
+    from app.domain.recipes import get_recipe
+
+    upgrade_database(empty_database_url, "0005_recipe_inspired_by")
+    engine = create_db_engine(database_url=empty_database_url)
+    insert = """
+        INSERT INTO app.recipes
+            (id, user_id, title, instructions, dietary_tags, servings, created_at{columns})
+        VALUES (:rid, :uid, 'Soup', 'Cook.', ARRAY[]::text[], 2, NOW(){values})
+    """
+    user_id, old_id = uuid.uuid4(), uuid.uuid4()
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(insert.format(columns="", values="")), {"rid": old_id, "uid": user_id}
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO app.recipe_ingredients (recipe_id, position, name) "
+                    "VALUES (:rid, 1, 'tomato')"
+                ),
+                {"rid": old_id},
+            )
+        for _attempt in range(2):
+            upgrade_database(empty_database_url)
+            with Session(engine) as session:
+                recipe = get_recipe(session, user_id=user_id, recipe_id=old_id)
+                assert recipe.calories_per_serving is None
+                assert recipe.photo is None
+            for bad in (0, 5001):
+                with pytest.raises(IntegrityError), engine.begin() as connection:
+                    connection.execute(
+                        text(insert.format(columns=", calories_per_serving", values=", :kcal")),
+                        {"rid": uuid.uuid4(), "uid": user_id, "kcal": bad},
+                    )
+            downgrade_database(empty_database_url, "0005_recipe_inspired_by")
+            with engine.connect() as connection:
+                left = connection.execute(
+                    text(
+                        "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = :s "
+                        "AND column_name IN ('calories_per_serving', 'photo')"
+                    ),
+                    {"s": APP_SCHEMA},
+                ).scalar_one()
+                kept = connection.execute(text("SELECT COUNT(*) FROM app.recipes")).scalar_one()
+            assert (left, kept) == (0, 1)
     finally:
         engine.dispose()
 

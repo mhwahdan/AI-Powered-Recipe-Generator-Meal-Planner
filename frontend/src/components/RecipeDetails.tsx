@@ -1,10 +1,12 @@
 import type { RecipeContent } from "../api/recipes";
 import {
+  formatCalories,
   formatDietLabel,
   formatDuration,
   formatServings,
   parseInstructionSteps,
 } from "../recipes/format";
+import { RecipePhoto } from "./RecipePhoto";
 import styles from "./RecipeDetails.module.css";
 
 export interface RecipeDetailsProps {
@@ -19,9 +21,15 @@ export function RecipeDetails({ recipe, headingLevel = "h2" }: RecipeDetailsProp
 
   return (
     <div className={styles.details}>
+      <RecipePhoto photo={recipe.photo} />
       <div className={styles.meta}>
         {duration ? <span className={styles.metaItem}>{duration}</span> : null}
         <span className={styles.metaItem}>{formatServings(recipe.servings)}</span>
+        {recipe.calories_per_serving ? (
+          <span className={styles.metaItem}>
+            {formatCalories(recipe.calories_per_serving)} per serving (estimate)
+          </span>
+        ) : null}
       </div>
 
       {recipe.dietary_tags.length > 0 ? (

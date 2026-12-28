@@ -11,6 +11,7 @@ import { useListPagination } from "../hooks/useListPagination";
 import { useRetryFocus } from "../hooks/useRetryFocus";
 import {
   DEFAULT_PAGE_SIZE,
+  formatCalories,
   formatDietLabel,
   formatDuration,
   formatServings,
@@ -113,6 +114,9 @@ export function RecipesPage() {
                     <div className={styles.itemMeta}>
                       {duration ? <span>{duration}</span> : null}
                       <span>{formatServings(recipe.servings)}</span>
+                      {recipe.calories_per_serving ? (
+                        <span>{formatCalories(recipe.calories_per_serving)} per serving</span>
+                      ) : null}
                       {recipe.rating ? <StarRatingDisplay stars={recipe.rating.stars} /> : null}
                     </div>
                     {recipe.dietary_tags.length > 0 ? (

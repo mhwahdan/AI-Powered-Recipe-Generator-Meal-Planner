@@ -20,11 +20,11 @@ from app.shared.schemas import (
 logger = logging.getLogger(__name__)
 
 RECIPE_CACHE_KEY_PREFIX = "recipe_cache:"
-RECIPE_CACHE_VERSION = 2
+RECIPE_CACHE_VERSION = 4
 RECIPE_CACHE_TTL_SECONDS = 24 * 60 * 60
 
 
-def normalize_ingredient_for_cache(raw: str) -> str:
+def normalize_text_for_cache(raw: str) -> str:
     """Unicode-normalize (NFKC), lowercase, and collapse internal whitespace."""
     return " ".join(unicodedata.normalize("NFKC", raw).lower().split())
 
@@ -32,7 +32,7 @@ def normalize_ingredient_for_cache(raw: str) -> str:
 def build_recipe_cache_key(request: GenerateRecipesRequest, *, model: str) -> str:
     """Return a SHA-256 Redis key over the canonical request fields (never raw text or user ID)."""
     normalized_ingredients = sorted(
-        {normalize_ingredient_for_cache(item) for item in request.ingredients}
+        {normalize_text_for_cache(item) for item in request.ingredients}
     )
     normalized_preferences = sorted({diet.value for diet in request.dietary_preferences})
     canonical = {
@@ -40,6 +40,7 @@ def build_recipe_cache_key(request: GenerateRecipesRequest, *, model: str) -> st
         "model": model.strip(),
         "ingredients": normalized_ingredients,
         "dietary_preferences": normalized_preferences,
+        "notes": normalize_text_for_cache(request.notes or ""),
         "servings": request.servings,
         "count": request.count,
     }

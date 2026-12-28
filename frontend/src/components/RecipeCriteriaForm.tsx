@@ -4,6 +4,7 @@ import type { Diet } from "../api/recipes";
 import {
   DEFAULT_SERVINGS,
   DIET_OPTIONS,
+  MAX_NOTES_LENGTH,
   MAX_SERVINGS,
   MIN_SERVINGS,
   type RecipeCriteriaField,
@@ -51,12 +52,14 @@ export function RecipeCriteriaForm({
   const [preferences, setPreferences] = useState<Diet[]>(
     () => initialValues?.dietary_preferences ?? [],
   );
+  const [notes, setNotes] = useState(() => initialValues?.notes ?? "");
   const [servingsInput, setServingsInput] = useState(() =>
     String(initialValues?.servings ?? DEFAULT_SERVINGS),
   );
 
   const ingredientInputRef = useRef<HTMLElement | null>(null);
   const servingsInputRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
 
   const setIngredientFieldRef = useMemo(
     () => (element: HTMLElement | null) => {
@@ -76,7 +79,10 @@ export function RecipeCriteriaForm({
 
   const controlsDisabled = isSubmitting || disabled;
   const hasInput =
-    ingredients.length > 0 || ingredientInput.trim().length > 0 || preferences.length > 0;
+    ingredients.length > 0 ||
+    ingredientInput.trim().length > 0 ||
+    preferences.length > 0 ||
+    notes.trim().length > 0;
 
   function handleTogglePreference(diet: Diet) {
     setPreferences((current) =>
@@ -105,9 +111,17 @@ export function RecipeCriteriaForm({
       }
     }
 
-    if (nextIngredients.length === 0 && preferences.length === 0) {
-      onFieldError("ingredients", "Add at least one ingredient or dietary preference.");
+    const trimmedNotes = notes.trim();
+    if (nextIngredients.length === 0 && preferences.length === 0 && trimmedNotes === "") {
+      onFieldError("ingredients", "Add an ingredient, a dietary preference or a note.");
       ingredientInputRef.current?.focus();
+      return;
+    }
+
+    // Count code points like the API does, so an emoji counts as one character.
+    if (Array.from(trimmedNotes).length > MAX_NOTES_LENGTH) {
+      onFieldError("notes", `Use at most ${MAX_NOTES_LENGTH} characters.`);
+      notesRef.current?.focus();
       return;
     }
 
@@ -121,6 +135,7 @@ export function RecipeCriteriaForm({
     const accepted = onSubmit({
       ingredients: nextIngredients,
       dietary_preferences: preferences,
+      notes: trimmedNotes === "" ? null : trimmedNotes,
       servings,
     });
     if (accepted && ingredientInput.trim() !== "") {
@@ -174,6 +189,42 @@ export function RecipeCriteriaForm({
           <p className={styles.fieldsetError}>{fieldErrors.dietary_preferences}</p>
         ) : null}
       </fieldset>
+
+      <div className={styles.notesField}>
+        <label htmlFor="notes-input" className={styles.notesLabel}>
+          What would you like? (optional)
+        </label>
+        <p id="notes-hint" className={styles.notesHint}>
+          Tell the AI more, such as &quot;quick, spicy, no mushrooms&quot;. Up to {MAX_NOTES_LENGTH}{" "}
+          characters. For diets, also tick the boxes above, because only those are checked.
+        </p>
+        <textarea
+          ref={(element) => {
+            notesRef.current = element;
+            fieldRefs.notes(element);
+          }}
+          id="notes-input"
+          name="notes"
+          rows={3}
+          disabled={controlsDisabled}
+          value={notes}
+          onChange={(event) => {
+            setNotes(event.target.value);
+            onFieldError("notes", undefined);
+            onFieldError("ingredients", undefined);
+          }}
+          aria-invalid={fieldErrors.notes ? true : undefined}
+          aria-describedby={fieldErrors.notes ? "notes-error notes-hint" : "notes-hint"}
+          className={
+            fieldErrors.notes ? `${styles.textarea} ${styles.textareaInvalid}` : styles.textarea
+          }
+        />
+        {fieldErrors.notes ? (
+          <p id="notes-error" className={styles.fieldsetError}>
+            {fieldErrors.notes}
+          </p>
+        ) : null}
+      </div>
 
       <div className={styles.servingsWrap}>
         <FormField

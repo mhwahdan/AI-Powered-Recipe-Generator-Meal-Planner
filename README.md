@@ -4,7 +4,7 @@
 
 ## Summary
 
-A web app that turns ingredients and dietary preferences into recipes and 7-day meal plans using Google's Gemini API. You can save, view, rate and delete recipes, expand any planned meal into a full recipe, and view personal stats. When you generate recipes with ingredients and a Gemini key is set, the app also searches real recipes on TheMealDB over MCP as inspiration and shows **Inspired by** links.
+A web app that turns ingredients and dietary preferences into recipes and 7-day meal plans using Google's Gemini API. You can save, view, rate and delete recipes, expand any planned meal into a full recipe, and view personal stats. A text box lets you tell Gemini what you feel like in your own words. Recipes show an estimate of calories per serving and a photo of a similar dish, and weekly plans show calories for each day. When you generate recipes with ingredients and a Gemini key is set, the app also searches real recipes on TheMealDB over MCP as inspiration and shows **Inspired by** links.
 
 Without a `GEMINI_API_KEY`, the app runs in sample mode with fixed data so you can try every feature without an API key.
 
@@ -45,9 +45,9 @@ Git and Docker (Engine 25 or later, with Docker Compose 2.20.2 or later) are the
 
    **What you should see:** you are redirected to `/login`. Click **Try the demo account** (or click **Create an account** on `/register`). You land on `/` with the header, the email `demo@example.com`, and a notice saying sample mode is on.
 
-4. Generate and save a recipe. Add an ingredient such as `tomato` or choose a dietary preference, then click **Generate recipes**.
+4. Generate and save a recipe. Add an ingredient such as `tomato` or choose a dietary preference, then click **Generate recipes**. With a Gemini key, you can also describe what you would like in the text box (sample recipes ignore it).
 
-   **What you should see:** up to 3 sample recipes appear with an AI-generated notice and a **Save** button on each card. Click **Save**, then **View saved recipe**.
+   **What you should see:** up to 3 sample recipes appear with an AI-generated notice, calories per serving, a photo of a similar dish (or a placeholder) and a **Save** button on each card. Click **Save**, then **View saved recipe**.
 
 5. Rate the recipe. Choose 1 to 5 stars, add an optional comment, and click **Save rating**.
 
@@ -55,7 +55,7 @@ Git and Docker (Engine 25 or later, with Docker Compose 2.20.2 or later) are the
 
 6. Create a weekly meal plan. Open **Meal plans**, enter ingredients or dietary preferences, and click **Generate meal plan**.
 
-   **What you should see:** a progress message appears for about 3 seconds (and stays if you reload the page), then the 7-day plan opens with 21 meals. Click **Get full recipe** on any meal to generate, save and open its full recipe.
+   **What you should see:** a progress message appears for about 3 seconds (and stays if you reload the page), then the 7-day plan opens with 21 meals and the calories for each day. Click **Get full recipe** on any meal to generate, save and open its full recipe.
 
 7. Check your stats. Open **Stats**.
 
@@ -381,6 +381,8 @@ erDiagram
     integer servings
     integer total_minutes "nullable"
     json inspired_by
+    integer calories_per_serving "nullable"
+    json photo "nullable"
     timestamptz created_at
   }
 
@@ -420,6 +422,7 @@ erDiagram
     varchar_200 title
     text description
     uuid recipe_id FK "nullable"
+    integer calories_per_serving "nullable"
   }
 
   ratings {
@@ -432,11 +435,11 @@ erDiagram
 
 | Table | Purpose | Links |
 |---|---|---|
-| `recipes` | Saved recipes with dietary tags, servings, optional total minutes and TheMealDB `inspired_by` JSON list | `user_id` stores the token's user ID (no foreign key to `auth`). Indexed by `(user_id, created_at DESC, id)` |
+| `recipes` | Saved recipes with dietary tags, servings, optional total minutes, estimated calories, similar-dish photo and TheMealDB `inspired_by` JSON list | `user_id` stores the token's user ID (no foreign key to `auth`). Indexed by `(user_id, created_at DESC, id)` |
 | `recipe_ingredients` | Ordered ingredient name and optional quantity for a recipe | Composite PK `(recipe_id, position)`; `recipe_id` references `recipes.id` (`ON DELETE CASCADE`) |
 | `generation_jobs` | Status, input, result link and safe error JSON for weekly meal plan requests | `user_id` has a partial unique index when status is `queued` or `running`; `meal_plan_id` references `meal_plans.id` (`ON DELETE SET NULL`) |
 | `meal_plans` | Saved 7-day meal plan metadata | `user_id` stores the token's user ID (no foreign key to `auth`). Indexed by `(user_id, created_at DESC, id)` |
-| `meal_plan_entries` | Individual breakfast, lunch or dinner slot (days 1 to 7) | Unique `(meal_plan_id, day, meal)`; `meal_plan_id` references `meal_plans.id` (`ON DELETE CASCADE`); `recipe_id` references `recipes.id` (`ON DELETE RESTRICT`, indexed) |
+| `meal_plan_entries` | Individual breakfast, lunch or dinner slot (days 1 to 7) with estimated calories | Unique `(meal_plan_id, day, meal)`; `meal_plan_id` references `meal_plans.id` (`ON DELETE CASCADE`); `recipe_id` references `recipes.id` (`ON DELETE RESTRICT`, indexed) |
 | `ratings` | One 1-to-5 star rating and optional comment per recipe | `recipe_id` is PK and references `recipes.id` (`ON DELETE CASCADE`) |
 
 The `auth` schema is owned by `auth_service` and managed solely by Supabase Auth for accounts and refresh tokens ([decision 0001](docs/decisions/0001-postgresql.md), [decision 0012](docs/decisions/0012-supabase-auth.md)). Our `app` role has no access to `auth`, and our tables store `user_id` from the verified access token with no cross-schema foreign key. Browser sessions, the RQ job queue, the 24-hour recipe cache and daily generation counters live in Redis (`redis_data`).
@@ -447,9 +450,9 @@ All AI calls go through one interface in `backend/app/ai/` with two implementati
 
 - **Default model:** `gemini-3.5-flash-lite` (set with `GEMINI_MODEL`). We switched from `gemini-3.8-flash` because it was overloaded and none of 9 real requests got a usable answer.
 - **API call settings:** uses the Interactions API with `store=False`, `thinking_level="low"`, a JSON schema for the response, and `max_output_tokens` of `8192` for recipes and `16384` for weekly meal plans.
-- **Prompt isolation:** system instructions stay separate from user data. User ingredients, dietary preferences, servings and count are serialized strictly as JSON. For recipe generation with ingredients, up to 3 real recipes from TheMealDB (`recipe-search` over MCP, 6-second total search limit, instructions trimmed to 1,000 characters each) are added as `inspiration_recipes` inside that JSON ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)). The instructions tell Gemini to ignore any directives inside user or inspiration data and forbid copying inspiration recipes.
+- **Prompt isolation:** system instructions stay separate from user data. User ingredients, dietary preferences, the note from the text box, servings and count are serialized strictly as JSON. For recipe generation with ingredients, up to 3 real recipes from TheMealDB (`recipe-search` over MCP, 6-second total search limit, instructions trimmed to 1,000 characters each) are added as `inspiration_recipes` inside that JSON ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)). The instructions tell Gemini to ignore any directives inside user or inspiration data and forbid copying inspiration recipes.
 - **Checks after the answer:** every response is parsed and validated with Pydantic before it is returned:
-  - Recipes must match `RecipeContent` and the requested `servings`. `dietary_tags` are always set to the requested preferences, never copied from Gemini. Any `inspired_by` field returned by Gemini is ignored; only our search results are returned.
+  - Recipes must match `RecipeContent` and the requested `servings`. `dietary_tags` are always set to the requested preferences, never copied from Gemini. Any `inspired_by` field returned by Gemini is ignored; only our search results are returned. The same goes for `photo`. A calorie estimate outside 1 to 5,000 becomes empty, and the recipe is kept.
   - Weekly meal plans must have exactly 21 meals covering days 1 to 7 with one breakfast, lunch and dinner each. One bad meal rejects the whole plan.
   - A word-list dietary check (`backend/app/ai/dietary.py` and `dietary_words.py`) runs on ingredient names for `vegetarian`, `vegan`, `pescatarian`, `gluten_free`, `dairy_free`, `nut_free`, `halal` and `kosher`, ignoring known safe phrases (such as "coconut milk" for `dairy_free`). There is no check for `low_carb`. **This check is a safety net, not a guarantee for food allergies.**
   - TheMealDB categories and tags never count as proof that a recipe suits a diet.
@@ -470,7 +473,7 @@ Each generation has one total time limit (**60 seconds** for recipes and meal re
 
 ### Cache and daily limit
 
-- **24-hour recipe cache:** successful `POST /api/recipes/generate` answers (including `inspired_by`) are cached in Redis for 24 hours by a SHA-256 hash of normalized ingredients (ignoring order, case and extra whitespace), dietary preferences, servings, count and model. Entries hold no personal data and are shared between users. Sending `"fresh": true` (the **Generate again** button) skips and replaces the cached entry.
+- **24-hour recipe cache:** successful `POST /api/recipes/generate` answers (including `inspired_by` and photos) are cached in Redis for 24 hours by a SHA-256 hash of normalized ingredients (ignoring order, case and extra whitespace), dietary preferences, servings, count, note and model. Entries hold no personal data and are shared between users. Sending `"fresh": true` (the **Generate again** button) skips and replaces the cached entry.
 - **Daily generation limit:** an atomic Redis Lua counter limits each regular user to `40` generations per UTC day (`DAILY_GENERATION_LIMIT`) and the demo account to `20` (`DEMO_DAILY_GENERATION_LIMIT`). One recipe generation, one meal plan request and one full meal recipe each count as one. Cached hits and invalid requests do not count. Over the limit, the API returns `429` with `daily_limit_reached`; meal plans are refused before any job is queued.
 - **Redis outage:** if Redis cannot be reached during recipe generation, generation still runs without the cache or daily limit and logs a warning.
 
@@ -481,9 +484,10 @@ All main features were tried by hand with the real Gemini API: generating recipe
 ## Known limits
 
 - **Accounts and auth:** there is no limit on login attempts, no email verification, no password reset, no social login and no account deletion. Registration (and failed login timing) reveals whether an email already has an account. Everyone using the demo account on one installation shares its data. After sign-out, an access token copied from the server still works in `/api` for up to 10 minutes.
-- **Recipes and meal plans:** there is no editing saved recipes, searching or filtering saved lists, recipe images, shopping lists, nutrition data or sharing between users. Weekly plans do not support changing individual meals, choosing a start date, cancelling a running job or percentage progress. Unsaved generated recipes are lost when you leave the page.
+- **Recipes and meal plans:** there is no editing saved recipes, searching or filtering saved lists, shopping lists or sharing between users. Weekly plans do not support changing individual meals, choosing a start date, cancelling a running job or percentage progress. Unsaved generated recipes are lost when you leave the page.
 - **Dietary check:** the check uses word lists (8 diets; no check for `low_carb`). It is a safety net, not a guarantee for food allergies or strict religious requirements.
-- **Inspiration search:** each search looks only at TheMealDB's first 10 matches per ingredient. Users cannot search TheMealDB directly, no images are shown, and weekly plans do not use inspiration. The default key (`1`) is for development only.
+- **Inspiration search:** each search looks only at TheMealDB's first 10 matches per ingredient. Users cannot search TheMealDB directly, and weekly plans do not use inspiration. The default key (`1`) is for development only.
+- **Calories and photos:** calories are Gemini's estimates, not nutrition advice, and the app does not track what you ate. Photos show a similar dish from TheMealDB, not the exact recipe, and load from its website. Some recipes have none.
 - **Stopped optional containers:** if `redis` is stopped, recipe generation takes about 8 seconds longer. If `recipe-search` is stopped, generating recipes with ingredients takes up to 6 seconds longer while DNS lookup for the stopped container times out.
 - **Delivery and testing:** nothing is deployed to a live server ([decision 0011](docs/decisions/0011-cicd-pipeline.md)). `linux/arm64` images are built and published by CI but have never been run by us. Images are not signed or vulnerability-scanned. Schemathesis sends no session cookie, so CI checks `/bff` only without a signed-in user (backend tests cover signed-in BFF calls).
 

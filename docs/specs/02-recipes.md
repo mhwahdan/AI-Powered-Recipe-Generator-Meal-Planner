@@ -93,7 +93,7 @@ Index on `user_id`, `created_at` descending, `id`.
 
 ## Left out
 
-- Editing recipes, searching or filtering the saved list, and images.
+- Editing recipes, and searching or filtering the saved list. Photos came later, in `07-recipe-extras.md`.
 - The cache and daily limit that the overview proposes. The app runs locally with the owner's own key, and pages already prevent double requests. The README lists this as a next step.
 - Results that weren't saved are lost when the user leaves the page.
 

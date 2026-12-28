@@ -26,14 +26,14 @@ It is an interview task, intended to take about one week. A working demo of the 
 
 **Added by us:** user accounts, a demo account, Supabase Auth to manage them, and a backend-for-frontend (BFF).
 
-**Added last:** real recipes as inspiration, through a small MCP server (step 6, decision 0009).
+**Added last:** real recipes as inspiration, through a small MCP server (step 6, decision 0009). After the owner's final review: a text box for wishes, calorie estimates, and photos of similar dishes (step 7).
 
-**Left out:** password reset, email verification, social login, deleting accounts, sharing between users, recipe images, editing saved recipes, shopping lists, nutrition data, and public deployment.
+**Left out:** password reset, email verification, social login, deleting accounts, sharing between users, editing saved recipes, shopping lists, and public deployment.
 
 ## How we read the unclear parts of the brief
 
 - **"Gemini Studio"** means the Gemini API, with a key from Google AI Studio.
-- **"Saved itineraries"** means saved recipes and meal plans. *To be confirmed.*
+- **"Saved itineraries"** means saved recipes and meal plans.
 - **Weekly plans** have no example endpoint in the brief, so we define our own.
 - **`GET /api/stats`** is not explained, so we return totals for the signed-in user.
 
@@ -186,6 +186,7 @@ The frontend's API types are generated from the BFF contract. CI regenerates the
 | 4 | Ratings and stats | `04-ratings-and-stats.md` |
 | 5 | Polish, published images and final README | `05-polish.md` |
 | 6 | Recipe search over MCP, built before the final polish | `06-recipe-search.md` |
+| 7 | Text box for wishes, calories and photos, after the final review | `07-recipe-extras.md` |
 
 For each step, the spec is reviewed, marked `Approved` and merged before its code is written. The spec is then split into small tasks in `docs/tasks/`, which the coding agent does one per session. Each task has its own branch and pull request, which the user reviews and merges before the next task starts. A change in behaviour starts with a change to the spec.
 

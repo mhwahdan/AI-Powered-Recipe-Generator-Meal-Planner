@@ -10,6 +10,9 @@ class SampleRecipe:
     ingredients: tuple[tuple[str, str | None], ...]
     dietary_tags: frozenset[Diet]
     total_minutes: int | None
+    calories_per_serving: int
+    # TheMealDB's ID, title and picture file of a similar dish (IMG-05).
+    similar_dish: tuple[str, str, str] | None = None
 
 
 _ALL_DIETS = frozenset(Diet)
@@ -37,6 +40,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
         ),
         dietary_tags=_ALL_DIETS,
         total_minutes=15,
+        calories_per_serving=185,
+        similar_dish=("52908", "Ratatouille", "wrpwuu1511786491.jpg"),
     ),
     SampleRecipe(
         title="Garlic Herb Roasted Cauliflower & Mushroom Bowl",
@@ -60,6 +65,7 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
         ),
         dietary_tags=_ALL_DIETS,
         total_minutes=30,
+        calories_per_serving=180,
     ),
     SampleRecipe(
         title="Tomato, Cheese & Herb Toasted Bread",
@@ -82,6 +88,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
         ),
         dietary_tags=frozenset({Diet.VEGETARIAN, Diet.PESCATARIAN, Diet.NUT_FREE, Diet.HALAL}),
         total_minutes=12,
+        calories_per_serving=450,
+        similar_dish=("53417", "Pa Amb Tomaquet (Bread with Tomato)", "lz9rw91779733434.jpg"),
     ),
     SampleRecipe(
         title="Warm Caprese Open-Faced Toast",
@@ -102,6 +110,7 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
         ),
         dietary_tags=frozenset({Diet.VEGETARIAN, Diet.PESCATARIAN, Diet.NUT_FREE, Diet.HALAL}),
         total_minutes=10,
+        calories_per_serving=400,
     ),
     SampleRecipe(
         title="Classic Creamy Tomato Pasta",
@@ -124,6 +133,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
         ),
         dietary_tags=frozenset({Diet.VEGETARIAN, Diet.PESCATARIAN, Diet.NUT_FREE, Diet.HALAL}),
         total_minutes=20,
+        calories_per_serving=700,
+        similar_dish=("52771", "Spicy Arrabiata Penne", "ustsqw1468250014.jpg"),
     ),
     SampleRecipe(
         title="Lemon Garlic Salmon & Asparagus",
@@ -156,6 +167,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=20,
+        calories_per_serving=400,
+        similar_dish=("52959", "Baked salmon with fennel & tomatoes", "1548772327.jpg"),
     ),
     SampleRecipe(
         title="Spiced Chickpea & Coconut Rice Bowl",
@@ -190,6 +203,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=25,
+        calories_per_serving=760,
+        similar_dish=("53352", "Jamaican Instant Pot Rice and Beans", "11bvtm1764795135.jpg"),
     ),
     SampleRecipe(
         title="Hearty Red Lentil & Tomato Soup",
@@ -224,6 +239,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=30,
+        calories_per_serving=420,
+        similar_dish=("52977", "Corba", "58oia61564916529.jpg"),
     ),
     SampleRecipe(
         title="Herb-Roasted Chicken & Broccoli",
@@ -255,6 +272,12 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=30,
+        calories_per_serving=350,
+        similar_dish=(
+            "53280",
+            "Poulet Roti a l'Algerienne (Algerian Roast Chicken)",
+            "nlxald1764112200.jpg",
+        ),
     ),
     SampleRecipe(
         title="Spinach & Cheddar Breakfast Omelette",
@@ -286,6 +309,8 @@ SAMPLE_RECIPES: tuple[SampleRecipe, ...] = (
             }
         ),
         total_minutes=10,
+        calories_per_serving=320,
+        similar_dish=("52915", "French Omelette", "yvpuuy1511797244.jpg"),
     ),
 )
 
@@ -297,6 +322,7 @@ class SamplePlanMeal:
     description: str
     main_ingredients: tuple[str, ...]
     dietary_tags: frozenset[Diet]
+    calories_per_serving: int
 
 
 SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
@@ -304,6 +330,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.BREAKFAST,
         title="Herb Tomato & Avocado Greens Bowl",
+        calories_per_serving=250,
         description="Fresh sliced tomato and creamy avocado tossed with baby spinach and lemon.",
         main_ingredients=("tomato", "avocado", "baby spinach", "lemon juice"),
         dietary_tags=_ALL_DIETS,
@@ -311,6 +338,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.BREAKFAST,
         title="Warm Cinnamon Berry Seed Bowl",
+        calories_per_serving=290,
         description="Warm chia and flax bowl topped with mixed berries and a pinch of cinnamon.",
         main_ingredients=("chia seeds", "flax seeds", "berries", "cinnamon"),
         dietary_tags=_ALL_DIETS,
@@ -318,6 +346,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.BREAKFAST,
         title="Sauteed Mushroom & Zucchini Scramble",
+        calories_per_serving=190,
         description="Savory pan-seared mushrooms and zucchini seasoned with thyme and olive oil.",
         main_ingredients=("mushrooms", "zucchini", "thyme", "olive oil"),
         dietary_tags=_ALL_DIETS,
@@ -325,6 +354,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.BREAKFAST,
         title="Spinach & Cheddar Breakfast Omelette",
+        calories_per_serving=320,
         description="Fluffy folded omelette filled with wilted spinach, cheddar, and fresh chives.",
         main_ingredients=("eggs", "cheddar cheese", "baby spinach", "butter"),
         dietary_tags=frozenset(
@@ -342,6 +372,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.BREAKFAST,
         title="Tomato & Herb Toasted Sourdough",
+        calories_per_serving=310,
         description=(
             "Crisp sourdough slices topped with garlic-rubbed tomato, basil, and olive oil."
         ),
@@ -362,6 +393,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.LUNCH,
         title="Mediterranean Zucchini & Spinach Skillet",
+        calories_per_serving=185,
         description="Quick skillet of zucchini, cherry tomatoes, and spinach finished with lemon.",
         main_ingredients=("zucchini", "cherry tomatoes", "baby spinach", "olive oil"),
         dietary_tags=_ALL_DIETS,
@@ -369,6 +401,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.LUNCH,
         title="Lemon Cucumber & Olive Salad",
+        calories_per_serving=170,
         description="Crisp cucumber, cherry tomatoes, and herbs in a bright lemon dressing.",
         main_ingredients=("cucumber", "cherry tomatoes", "olives", "lemon juice"),
         dietary_tags=_ALL_DIETS,
@@ -376,6 +409,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.LUNCH,
         title="Roasted Pepper & Eggplant Medley",
+        calories_per_serving=190,
         description="Tender roasted bell pepper and eggplant drizzled with garlic herb oil.",
         main_ingredients=("bell pepper", "eggplant", "garlic", "olive oil"),
         dietary_tags=_ALL_DIETS,
@@ -383,6 +417,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.LUNCH,
         title="Hearty Red Lentil & Tomato Soup",
+        calories_per_serving=420,
         description="Comforting spiced red lentil soup simmered with carrots, onion, and tomato.",
         main_ingredients=("red lentils", "diced tomatoes", "carrots", "onion"),
         dietary_tags=frozenset(
@@ -401,6 +436,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.LUNCH,
         title="Warm Caprese Open-Faced Toast",
+        calories_per_serving=400,
         description="Toasted sourdough layered with fresh mozzarella, cherry tomatoes, and basil.",
         main_ingredients=("sourdough bread", "mozzarella cheese", "cherry tomatoes", "basil"),
         dietary_tags=frozenset({Diet.VEGETARIAN, Diet.PESCATARIAN, Diet.NUT_FREE, Diet.HALAL}),
@@ -409,6 +445,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Garlic Herb Roasted Cauliflower & Mushrooms",
+        calories_per_serving=180,
         description="Oven-browned cauliflower florets and cremini mushrooms with thyme and lemon.",
         main_ingredients=("cauliflower", "cremini mushrooms", "garlic", "thyme"),
         dietary_tags=_ALL_DIETS,
@@ -416,6 +453,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Charred Broccoli & Lemon Zucchini Bake",
+        calories_per_serving=190,
         description="Sheet-pan roasted broccoli and zucchini with smoked paprika and garlic oil.",
         main_ingredients=("broccoli", "zucchini", "garlic", "paprika"),
         dietary_tags=_ALL_DIETS,
@@ -423,6 +461,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Spinach, Tomato & Asparagus Pan Roast",
+        calories_per_serving=170,
         description="Lightly charred asparagus, tomatoes, and wilted spinach with black pepper.",
         main_ingredients=("asparagus", "cherry tomatoes", "baby spinach", "olive oil"),
         dietary_tags=_ALL_DIETS,
@@ -430,6 +469,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Spiced Chickpea & Coconut Rice Bowl",
+        calories_per_serving=760,
         description="Curry-spiced chickpeas simmered in coconut milk served over basmati rice.",
         main_ingredients=("chickpeas", "coconut milk", "basmati rice", "baby spinach"),
         dietary_tags=frozenset(
@@ -448,6 +488,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Lemon Garlic Salmon & Asparagus",
+        calories_per_serving=400,
         description="Baked salmon fillets alongside tender asparagus finished with fresh dill.",
         main_ingredients=("salmon fillet", "asparagus", "lemon", "garlic"),
         dietary_tags=frozenset(
@@ -465,6 +506,7 @@ SAMPLE_PLAN_MEALS: tuple[SamplePlanMeal, ...] = (
     SamplePlanMeal(
         meal=MealType.DINNER,
         title="Herb-Roasted Chicken & Broccoli",
+        calories_per_serving=350,
         description="Juicy roasted chicken breasts paired with paprika-seasoned broccoli florets.",
         main_ingredients=("chicken breast", "broccoli", "olive oil", "paprika"),
         dietary_tags=frozenset(

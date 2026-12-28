@@ -11,6 +11,7 @@ export type Rating = components["schemas"]["Rating"];
 export type RatingInput = components["schemas"]["RatingInput"];
 export type Recipe = components["schemas"]["Recipe"];
 export type RecipeContent = components["schemas"]["RecipeContent"];
+export type RecipePhoto = components["schemas"]["RecipePhoto"];
 export type RecipePage = components["schemas"]["RecipePage"];
 
 export const recipesKeyPrefix = ["recipes"] as const;

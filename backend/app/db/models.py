@@ -31,6 +31,11 @@ class RecipeModel(Base):
             "total_minutes IS NULL OR (total_minutes >= 1 AND total_minutes <= 10080)",
             name="total_minutes_range",
         ),
+        CheckConstraint(
+            "calories_per_serving IS NULL OR "
+            "(calories_per_serving >= 1 AND calories_per_serving <= 5000)",
+            name="calories_per_serving_range",
+        ),
         Index("ix_recipes_user_id_created_at_id", "user_id", desc("created_at"), "id"),
     )
 
@@ -41,11 +46,13 @@ class RecipeModel(Base):
     dietary_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     servings: Mapped[int] = mapped_column(Integer, nullable=False)
     total_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    calories_per_serving: Mapped[int | None] = mapped_column(Integer, nullable=True)
     inspired_by: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON,
         nullable=False,
         server_default=text("'[]'::json"),
     )
+    photo: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     ingredients: Mapped[list["RecipeIngredientModel"]] = relationship(
@@ -162,6 +169,11 @@ class MealPlanEntryModel(Base):
     __table_args__ = (
         CheckConstraint("day >= 1 AND day <= 7", name="day_range"),
         CheckConstraint("meal IN ('breakfast', 'lunch', 'dinner')", name="meal_valid"),
+        CheckConstraint(
+            "calories_per_serving IS NULL OR "
+            "(calories_per_serving >= 1 AND calories_per_serving <= 5000)",
+            name="calories_per_serving_range",
+        ),
         UniqueConstraint("meal_plan_id", "day", "meal"),
         Index("ix_meal_plan_entries_recipe_id", "recipe_id"),
     )
@@ -176,6 +188,7 @@ class MealPlanEntryModel(Base):
     meal: Mapped[str] = mapped_column(String(20), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    calories_per_serving: Mapped[int | None] = mapped_column(Integer, nullable=True)
     recipe_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey(f"{APP_SCHEMA}.recipes.id", ondelete="RESTRICT"),

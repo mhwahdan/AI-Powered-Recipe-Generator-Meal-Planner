@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from typing import Annotated
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from app.api.dependencies import (
     map_ai_error,
 )
 from app.api.recipe_cache import RecipeCache
+from app.api.recipe_photos import add_similar_photos
 from app.api.recipe_search import search_inspiration_recipes
 from app.api.settings import ApiSettings
 from app.domain import RecipeInUseError, RecipeNotFoundError
@@ -130,6 +132,7 @@ async def generate_recipes(
             if not allowed:
                 raise daily_limit_error()
 
+    search_started = time.monotonic()
     inspiration_recipes, inspired_by = (
         await search_inspiration_recipes(
             settings.recipe_tools_url,
@@ -139,11 +142,18 @@ async def generate_recipes(
         if settings.recipe_tools_url and payload.ingredients
         else ([], [])
     )
+    search_seconds = time.monotonic() - search_started
 
     try:
         recipes = await generator.generate_recipes(payload, inspiration_recipes)
     except AiError as exc:
         raise map_ai_error(exc) from None
+    # Both searches share one time limit, so a slow server adds no extra wait (MCP-06, IMG-04).
+    recipes = await add_similar_photos(
+        settings.recipe_tools_url,
+        recipes,
+        timeout_seconds=settings.recipe_search_timeout_seconds - search_seconds,
+    )
 
     # Use inspired_by validated during search for the recipes passed to the prompt (MCP-09).
     result = GeneratedRecipes(recipes=recipes, inspired_by=inspired_by)

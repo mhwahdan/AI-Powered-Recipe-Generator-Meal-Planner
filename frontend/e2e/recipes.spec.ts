@@ -571,3 +571,50 @@ test("MCP-11: shows inspiration links, attribution, and wraps long titles at 360
     await deleteRecipes(page, createdIds);
   }
 });
+
+test("AC-NOTE-01, CAL-02, IMG-05: note is sent, calories and a similar dish are shown", async ({
+  page,
+}) => {
+  const photo = {
+    title: "Tomato Pie",
+    url: "https://www.themealdb.com/meal/3",
+    image_url: "https://www.themealdb.com/images/media/meals/test.jpg",
+  };
+  const withPhoto = {
+    ...makeRecipePayload("Photo Pasta"),
+    inspired_by: [],
+    calories_per_serving: 1450,
+    photo,
+  };
+  const withoutPhoto = {
+    ...makeRecipePayload("Plain Pasta"),
+    inspired_by: [],
+    calories_per_serving: null,
+    photo: null,
+  };
+  await page.route(photo.image_url, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>',
+    }),
+  );
+  let sentNotes: unknown;
+  await page.route("**/bff/recipes/generate", async (route) => {
+    sentNotes = (route.request().postDataJSON() as { notes?: unknown }).notes;
+    await route.fulfill({ json: { recipes: [withPhoto, withoutPhoto], inspired_by: [] } });
+  });
+
+  await signInAsDemo(page);
+  await page.getByLabel("What would you like? (optional)").fill("Something quick and lemony");
+  await page.getByRole("button", { name: "Generate recipes" }).click();
+
+  const photoCard = page.getByRole("article").filter({ hasText: "Photo Pasta" });
+  await expect(photoCard.getByRole("img", { name: "Similar dish: Tomato Pie" })).toBeVisible();
+  await expect(photoCard.getByText("Similar dish, not this exact recipe")).toBeVisible();
+  await expect(photoCard.getByText(/About 1,450 kcal/)).toBeVisible();
+  expect(sentNotes).toBe("Something quick and lemony");
+
+  const plainCard = page.getByRole("article").filter({ hasText: "Plain Pasta" });
+  await expect(plainCard.getByText("No photo of a similar dish")).toBeVisible();
+  await expect(plainCard.getByText(/kcal/)).toHaveCount(0);
+});

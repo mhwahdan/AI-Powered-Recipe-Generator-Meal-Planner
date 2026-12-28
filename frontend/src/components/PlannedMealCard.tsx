@@ -16,6 +16,7 @@ import {
 } from "../api/mealPlans";
 import { recipeDetailQueryKey, recipesListKeyPrefix } from "../api/recipes";
 import { statsQueryKey } from "../api/stats";
+import { formatCalories } from "../recipes/format";
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
 import styles from "./PlannedMealCard.module.css";
@@ -150,6 +151,9 @@ export function PlannedMealCard({ planId, day, slot, meal }: PlannedMealCardProp
       <h3 className={styles.slotLabel}>{slotLabel}</h3>
       <p className={styles.mealTitle}>{meal.title}</p>
       <p className={styles.mealDescription}>{meal.description}</p>
+      {meal.calories_per_serving ? (
+        <p className={styles.mealCalories}>{formatCalories(meal.calories_per_serving)}</p>
+      ) : null}
 
       {actionError ? (
         <FormMessage variant="error" messageRef={errorRef}>

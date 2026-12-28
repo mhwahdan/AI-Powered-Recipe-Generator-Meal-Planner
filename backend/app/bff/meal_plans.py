@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.shared.errors import SERVICE_UNAVAILABLE_MESSAGE, AppError
 from app.shared.schemas import (
     ActiveJob,
+    Calories,
     Job,
     MealPlan,
     MealPlanEntry,
@@ -27,6 +28,7 @@ class PlannedMeal(BaseModel):
     entry_id: UUID
     title: str
     description: str
+    calories_per_serving: Calories
     recipe_id: UUID | None
 
 
@@ -35,6 +37,7 @@ class PlanDay(BaseModel):
     breakfast: PlannedMeal
     lunch: PlannedMeal
     dinner: PlannedMeal
+    calories_per_person: int | None
 
 
 class MealPlanWeek(MealPlanSummary):
@@ -55,8 +58,15 @@ def _to_planned_meal(entry: MealPlanEntry) -> PlannedMeal:
         entry_id=entry.id,
         title=entry.title,
         description=entry.description,
+        calories_per_serving=entry.calories_per_serving,
         recipe_id=entry.recipe_id,
     )
+
+
+def _day_calories(*meals: MealPlanEntry) -> int | None:
+    """Add up one serving of each meal; no total if any estimate is missing (CAL-04)."""
+    known = [meal.calories_per_serving for meal in meals if meal.calories_per_serving is not None]
+    return sum(known) if len(known) == len(meals) else None
 
 
 def build_meal_plans_view(plans_data: Any, active_job_data: Any) -> MealPlansView:
@@ -103,6 +113,7 @@ def build_meal_plan_week(plan_data: Any) -> MealPlanWeek:
                 breakfast=_to_planned_meal(breakfast),
                 lunch=_to_planned_meal(lunch),
                 dinner=_to_planned_meal(dinner),
+                calories_per_person=_day_calories(breakfast, lunch, dinner),
             )
         )
 

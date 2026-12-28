@@ -10,6 +10,7 @@ RecipeId = Annotated[str, Field(pattern=r"^[0-9]{1,10}$", description="ID on The
 class RecipeMatch(BaseModel):
     recipe_id: RecipeId
     title: Annotated[str, Field(min_length=1, max_length=200)]
+    image_url: Annotated[str, Field(max_length=500)] | None = None
 
 
 class SearchResult(BaseModel):
