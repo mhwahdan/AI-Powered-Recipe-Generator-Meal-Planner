@@ -1216,6 +1216,8 @@ def test_ac_mcp_05_bff_passes_inspired_by_and_rejects_bad_url(
         "dietary_tags": [],
         "servings": 2,
         "total_minutes": 15,
+        "calories_per_serving": None,
+        "photo": None,
         "inspired_by": [valid_item],
     }
     generated_body = {"recipes": [recipe_body], "inspired_by": [valid_item]}

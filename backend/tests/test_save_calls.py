@@ -1351,6 +1351,7 @@ def test_bff_passes_through_429_and_forwards_fresh(
                 {
                     "ingredients": ["tomato"],
                     "dietary_preferences": [],
+                    "notes": None,
                     "servings": 2,
                     "count": 3,
                     "fresh": True,
