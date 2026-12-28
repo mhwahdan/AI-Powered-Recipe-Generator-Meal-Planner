@@ -443,6 +443,7 @@ test("SAVE-02: Generate again keeps results visible and sends original criteria 
   expect(capturedBody).toEqual({
     ingredients: ["tomato"],
     dietary_preferences: [],
+    notes: null,
     servings: 2,
     count: 3,
     fresh: true,
