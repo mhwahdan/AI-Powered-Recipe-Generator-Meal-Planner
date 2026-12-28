@@ -20,7 +20,7 @@ Then open `http://localhost:8080` and click **Try the demo account**.
 
 ## Getting started
 
-Git and Docker (with Docker Compose) are the only things to install. No `.env` file is needed.
+Git and Docker (Engine 25 or later, with Docker Compose 2.20.2 or later) are the only things to install. No `.env` file is needed.
 
 ### Try it in sample mode (fresh clone)
 
@@ -626,5 +626,5 @@ Decisions ([`docs/decisions/`](docs/decisions/)), specifications ([`docs/specs/`
 
 - Claude wrote the specs with the owner's approval and reviewed every task.
 - Gemini, through the Antigravity CLI, wrote the code of all tasks except 6.01, following [`AGENTS.md`](AGENTS.md).
-- Claude wrote task 6.01 because Gemini's usage limit had run out. Commits by Claude carry a co-author line.
+- Claude wrote task 6.01 because Gemini's usage limit had run out, and the changes from the owner's final review. Commits by Claude carry a co-author line.
 - Each task was implemented on its own branch and pull request. From 26 December, Claude merged the reviewed pull requests at the owner's request.

@@ -1,5 +1,14 @@
 name: meal-planner
 
+# Check every 2 seconds while a container starts, then once a minute.
+# start_interval needs Docker Engine 25 or later.
+x-health-timing: &health-timing
+  interval: 1m
+  timeout: 3s
+  retries: 3
+  start_period: 1m
+  start_interval: 2s
+
 services:
   db:
     image: postgres:17.12-alpine
@@ -15,9 +24,7 @@ services:
     healthcheck:
       # Check over TCP: on first start, the image runs a temporary server that only uses the Unix socket.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-      interval: 2s
-      timeout: 3s
-      retries: 20
+      <<: *health-timing
 
   setup:
     build:
@@ -76,9 +83,7 @@ services:
       - data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/health"]
-      interval: 2s
-      timeout: 3s
-      retries: 20
+      <<: *health-timing
 
   redis:
     image: redis:7.4.12-alpine
@@ -90,10 +95,7 @@ services:
     healthcheck:
       # Require exact PONG so LOADING responses during AOF replay stay unhealthy.
       test: ["CMD-SHELL", "[ \"$$(redis-cli -h 127.0.0.1 ping)\" = PONG ]"]
-      interval: 2s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
+      <<: *health-timing
 
   # MCP server that searches real recipes on TheMealDB. Recipes also work without it (MCP-06).
   recipe-tools:
@@ -124,10 +126,7 @@ services:
           "-c",
           "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
         ]
-      interval: 2s
-      timeout: 3s
-      retries: 5
-      start_period: 15s
+      <<: *health-timing
 
   api:
     build:
@@ -173,10 +172,7 @@ services:
           "-c",
           "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
         ]
-      interval: 2s
-      timeout: 3s
-      retries: 5
-      start_period: 15s
+      <<: *health-timing
 
   worker:
     build:
@@ -244,10 +240,7 @@ services:
           "-c",
           "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/bff/health', timeout=2); sys.exit(0 if r.status == 200 else 1)",
         ]
-      interval: 2s
-      timeout: 3s
-      retries: 5
-      start_period: 15s
+      <<: *health-timing
 
   frontend:
     build:
@@ -261,10 +254,7 @@ services:
       - web
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/index.html"]
-      interval: 2s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
+      <<: *health-timing
 
 networks:
   web:

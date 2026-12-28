@@ -115,6 +115,18 @@ def test_compose_start_order_and_redis_persistence_match_set_03() -> None:
     assert "127.0.0.1" in frontend_hc
 
 
+def test_compose_health_checks_run_every_minute_after_a_fast_start() -> None:
+    """SET-03: frequent checks only while starting, so the logs stay readable afterwards."""
+    services = _load_compose(COMPOSE_PATH)["services"]
+    checks = {name: cfg["healthcheck"] for name, cfg in services.items() if "healthcheck" in cfg}
+    assert set(checks) == {"db", "auth", "redis", "recipe-tools", "api", "bff", "frontend"}
+    for name, check in checks.items():
+        assert check["interval"] == "1m", name
+        assert check["start_interval"] == "2s", name
+        assert check["start_period"] == "1m", name
+        assert check["retries"] == 3, name
+
+
 def test_compose_secrets_and_env_isolation() -> None:
     compose = _load_compose(COMPOSE_PATH)
     services = compose["services"]
