@@ -52,19 +52,19 @@ Browser ──> frontend (nginx) ── /bff ──> bff ──┬──> auth (
 | Container | Job | Added in step |
 |---|---|---|
 | `frontend` | Serves the built React app. Forwards `/bff` and `/api` | 1 |
-| `bff` | Backend-for-frontend: sign-in, browser sessions, and data shaped for the web pages | 1 |
-| `api` | Core API: business rules, database and Gemini | 1 |
-| `auth` | Supabase Auth: accounts, passwords and tokens | 1 |
-| `db` | PostgreSQL 17, with separate schemas and database users for `auth` and our app | 1 |
+| `web-backend` | Backend-for-frontend: sign-in, browser sessions, and data shaped for the web pages | 1 |
+| `core-api` | Core API: business rules, database and Gemini | 1 |
+| `auth-service` | Supabase Auth: accounts, passwords and tokens | 1 |
+| `database` | PostgreSQL 17, with separate schemas and database users for `auth-service` and our app | 1 |
 | `redis` | Browser sessions from step 1, job queue from step 3 | 1 |
-| `worker` | Runs meal plan jobs | 3 |
-| `recipe-tools` | MCP server that searches TheMealDB. Called by `api` | 6 |
+| `meal-plan-worker` | Runs meal plan jobs | 3 |
+| `recipe-search` | MCP server that searches TheMealDB. Called by `core-api` | 6 |
 
-`bff`, `api` and `worker` use the same image with different commands. A short-lived `setup` container, also from that image, prepares the database and the signing key, and exits before `auth` and `api` start.
+`web-backend`, `core-api` and `meal-plan-worker` use the same image with different commands. A short-lived `setup` container, also from that image, prepares the database and the signing key, and exits before `auth-service` and `core-api` start.
 
-The brief lists three containers: frontend, backend and database. Here the backend is `bff`, `api` and `worker`, supported by `auth` and Redis. The README explains why.
+The brief lists three containers: frontend, backend and database. Here the backend is `web-backend`, `core-api` and `meal-plan-worker`, supported by `auth-service` and Redis. The README explains why.
 
-Everything uses one address, `http://localhost:8080`, so no CORS setup is needed. The React app calls only `/bff`. The brief's `/api` endpoints stay available for direct use with a token. `auth` can't be reached from outside Docker.
+Everything uses one address, `http://localhost:8080`, so no CORS setup is needed. The React app calls only `/bff`. The brief's `/api` endpoints stay available for direct use with a token. `auth-service` can't be reached from outside Docker.
 
 ### What the BFF does for each page
 
@@ -125,8 +125,8 @@ Accounts belong to Supabase Auth, in the schema `auth`. Tables marked "user" hav
 - **GEN-08** Logs never contain passwords, session tokens, access or refresh tokens, or API keys.
 - **GEN-09** Changes to our schema are made only through Alembic migrations. Supabase Auth manages its own schema.
 - **GEN-10** Pages work from 360 px wide, can be used by keyboard, and have labelled form fields. Every request shows a loading state and a readable error.
-- **GEN-11** `app/bff` imports only `app/shared` from this codebase, and `app/shared` has no database, Gemini or business code. An import-linter rule in CI enforces this. The `bff` container gets no database password, signing key or Gemini key.
-- **GEN-12** `bff` and `api` keep nothing in memory that another copy would need. Shared state goes in PostgreSQL or Redis.
+- **GEN-11** `app/bff` imports only `app/shared` from this codebase, and `app/shared` has no database, Gemini or business code. An import-linter rule in CI enforces this. The `web-backend` container gets no database password, signing key or Gemini key.
+- **GEN-12** `web-backend` and `core-api` keep nothing in memory that another copy would need. Shared state goes in PostgreSQL or Redis.
 - **GEN-13** The BFF passes on the core API's error status and body unchanged. If the core API or Supabase Auth can't be reached, it returns `503` with `service_unavailable`.
 
 ### Keeping Gemini use low
@@ -200,7 +200,7 @@ GitHub Actions runs these on every pull request and every push to `main`. The fi
 | `frontend` | Lint, formatting and types. The app builds |
 | `contracts` | Both contracts are valid, and the generated frontend types are up to date |
 | `app` | All containers build and start. `/api/health` and `/bff/health` on `http://localhost:8080` return `200`. Schemathesis and Playwright find no problems |
-| `scale` | Login works with two copies each of `bff` and `api` |
+| `scale` | Login works with two copies each of `web-backend` and `core-api` |
 | `ci-passed` | Every job above succeeded. This is the one check that `main` requires |
 
 CI uses sample mode, so it needs no Gemini key.

@@ -1,6 +1,6 @@
 """Tests for recipe search integration in core API and BFF (MCP-06 to MCP-12).
 
-Covers AC-MCP-02 to AC-MCP-05 using the real recipe-tools MCP server and recorded fake
+Covers AC-MCP-02 to AC-MCP-05 using the real recipe-search MCP server and recorded fake
 TheMealDB answers (or local hanging/nonsense HTTP servers). Never calls TheMealDB or Gemini.
 """
 
@@ -246,10 +246,10 @@ def test_recipe_tools_url_setting_defaults_empty_and_validates() -> None:
     """MCP-06: RECIPE_TOOLS_URL defaults to empty and rejects non-HTTP URLs."""
     assert get_api_settings({}).recipe_tools_url == ""
     assert get_api_settings({"RECIPE_TOOLS_URL": "  "}).recipe_tools_url == ""
-    loaded = get_api_settings({"RECIPE_TOOLS_URL": " http://recipe-tools:8000/mcp "})
-    assert loaded.recipe_tools_url == "http://recipe-tools:8000/mcp"
+    loaded = get_api_settings({"RECIPE_TOOLS_URL": " http://recipe-search:8000/mcp "})
+    assert loaded.recipe_tools_url == "http://recipe-search:8000/mcp"
     with pytest.raises(ValueError, match="recipe_tools_url"):
-        get_api_settings({"RECIPE_TOOLS_URL": "ftp://recipe-tools:8000/mcp"})
+        get_api_settings({"RECIPE_TOOLS_URL": "ftp://recipe-search:8000/mcp"})
     assert TOTAL_TIMEOUT_SECONDS == 60.0
     assert DEFAULT_API_TIMEOUT_SECONDS == 100.0
 
@@ -721,7 +721,7 @@ def test_ac_mcp_03_whitespace_only_title_from_mcp_is_dropped_and_keeps_others(
 
     @contextmanager
     def _fake_mcp_server(search_items: list[dict[str, Any]]) -> Iterator[str]:
-        server = MCPServer("fake-recipe-tools", log_level=None)
+        server = MCPServer("fake-recipe-search", log_level=None)
 
         @server.tool()
         async def search_recipes(ingredient: str) -> dict[str, Any]:

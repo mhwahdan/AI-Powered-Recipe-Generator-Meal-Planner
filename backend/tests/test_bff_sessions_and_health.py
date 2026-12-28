@@ -322,7 +322,7 @@ def test_bff_settings_has_no_db_gemini_or_signing_key_fields_and_redacts_secrets
         {
             "REDIS_URL": f"redis://:{redis_password}@127.0.0.1:56379/0",
             "DEMO_PASSWORD": demo_password,
-            "DATABASE_URL": "postgresql://app:ignored@db:5432/meal_planner",
+            "DATABASE_URL": "postgresql://app:ignored@database:5432/meal_planner",
             "GEMINI_API_KEY": "example-ignored-gemini-value",
             "APP_DB_PASSWORD": "example-ignored-app-db-pass",
             "AUTH_DB_PASSWORD": "example-ignored-auth-db-pass",

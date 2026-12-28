@@ -21,8 +21,8 @@
 
 | Variable | Default | Used by | Purpose |
 |---|---|---|---|
-| `DAILY_GENERATION_LIMIT` | `40` | `api` | Generations a day for each user |
-| `DEMO_DAILY_GENERATION_LIMIT` | `20` | `api` | Generations a day for the demo account |
+| `DAILY_GENERATION_LIMIT` | `40` | `core-api` | Generations a day for each user |
+| `DEMO_DAILY_GENERATION_LIMIT` | `20` | `core-api` | Generations a day for the demo account |
 
 **Contract changes.** The task that builds this makes exactly these: the field `fresh` (boolean, default false) in `GenerateRecipesRequest`, and a `429` response with the `Error` shape on `generateRecipes`, `generateMealPlan`, `createEntryRecipe` and their BFF versions. It also adds `daily_limit_reached` to the overview's table of error codes.
 

@@ -20,7 +20,7 @@ Then open `http://localhost:8080` and click **Try the demo account**.
 
 ## Getting started
 
-Git and Docker (with Docker Compose) are the only things to install. No `.env` file is needed.
+Git and Docker (Engine 25 or later, with Docker Compose 2.20.2 or later) are the only things to install. No `.env` file is needed.
 
 ### Try it in sample mode (fresh clone)
 
@@ -121,19 +121,19 @@ Copy [`.env.example`](.env.example) to `.env` to override defaults.
 | Variable | Default | Used by | Purpose |
 |---|---|---|---|
 | `APP_PORT` | `8080` | Compose (`frontend`) | Host port for the web app and default proxy target for `npm run dev` |
-| `POSTGRES_USER` | `postgres` | `db`, `setup` | PostgreSQL administrator username |
-| `POSTGRES_PASSWORD` | `local-dev-postgres-password` | `db`, `setup` | PostgreSQL administrator password |
-| `POSTGRES_DB` | `meal_planner` | `db`, `setup`, `api`, `worker`, `auth` | PostgreSQL database name |
-| `APP_DB_PASSWORD` | `local-dev-app-db-password` | `setup`, `api`, `worker` | Password for the `app` database role |
-| `AUTH_DB_PASSWORD` | `local-dev-auth-db-password` | `setup`, `auth` | Password for `auth_service`. Use only letters, digits, `-` and `_`, because Compose puts it directly into `auth`'s `DATABASE_URL` |
-| `GEMINI_API_KEY` | *(empty)* | `api`, `worker` | Gemini API key. Empty turns on sample mode |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | `api`, `worker` | Gemini model name |
-| `DAILY_GENERATION_LIMIT` | `40` | `api` | Generations per UTC day for regular accounts (positive whole number) |
-| `DEMO_DAILY_GENERATION_LIMIT` | `20` | `api` | Generations per UTC day for the demo account (positive whole number) |
-| `MEALDB_API_KEY` | `1` | `recipe-tools` | Key for TheMealDB API. `1` is its public development key |
-| `COOKIE_SECURE` | `false` | `bff` | Adds the `Secure` flag to the session cookie. Set `true` over HTTPS |
-| `DEMO_ACCOUNT_ENABLED` | `true` | `bff` | Turns the demo account and `POST /bff/auth/demo` on or off |
-| `DEMO_PASSWORD` | `local-dev-demo-password` | `bff` | Password `bff` uses for `demo@example.com` (8 characters to 72 UTF-8 bytes) |
+| `POSTGRES_USER` | `postgres` | `database`, `setup` | PostgreSQL administrator username |
+| `POSTGRES_PASSWORD` | `local-dev-postgres-password` | `database`, `setup` | PostgreSQL administrator password |
+| `POSTGRES_DB` | `meal_planner` | `database`, `setup`, `core-api`, `meal-plan-worker`, `auth-service` | PostgreSQL database name |
+| `APP_DB_PASSWORD` | `local-dev-app-db-password` | `setup`, `core-api`, `meal-plan-worker` | Password for the `app` database role |
+| `AUTH_DB_PASSWORD` | `local-dev-auth-db-password` | `setup`, `auth-service` | Password for `auth_service`. Use only letters, digits, `-` and `_`, because Compose puts it directly into `auth-service`'s `DATABASE_URL` |
+| `GEMINI_API_KEY` | *(empty)* | `core-api`, `meal-plan-worker` | Gemini API key. Empty turns on sample mode |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | `core-api`, `meal-plan-worker` | Gemini model name |
+| `DAILY_GENERATION_LIMIT` | `40` | `core-api` | Generations per UTC day for regular accounts (positive whole number) |
+| `DEMO_DAILY_GENERATION_LIMIT` | `20` | `core-api` | Generations per UTC day for the demo account (positive whole number) |
+| `MEALDB_API_KEY` | `1` | `recipe-search` | Key for TheMealDB API. `1` is its public development key |
+| `COOKIE_SECURE` | `false` | `web-backend` | Adds the `Secure` flag to the session cookie. Set `true` over HTTPS |
+| `DEMO_ACCOUNT_ENABLED` | `true` | `web-backend` | Turns the demo account and `POST /bff/auth/demo` on or off |
+| `DEMO_PASSWORD` | `local-dev-demo-password` | `web-backend` | Password `web-backend` uses for `demo@example.com` (8 characters to 72 UTF-8 bytes) |
 | `IMAGE_TAG` | `latest` | `compose.images.yaml` | Image tag when running published images: `latest` is the newest release, `main` the newest state of `main` |
 
 See [`.env.example`](.env.example) for internal URLs and test port overrides.
@@ -142,15 +142,15 @@ Notes on changing settings after the first start:
 
 - `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` apply only when `db_data` is first created. Changing them later breaks `setup` until you update PostgreSQL or run `docker compose down -v`.
 - `APP_DB_PASSWORD` and `AUTH_DB_PASSWORD` are updated in PostgreSQL by `setup` the next time you run `docker compose up`.
-- `DEMO_PASSWORD` cannot simply be changed after the first demo sign-in (or `demo_token` run), because `bff` does not update the password in Supabase Auth. Changing it makes demo sign-in return `500` until the demo account is removed or you run `docker compose down -v`.
+- `DEMO_PASSWORD` cannot simply be changed after the first demo sign-in (or `demo_token` run), because `web-backend` does not update the password in Supabase Auth. Changing it makes demo sign-in return `500` until the demo account is removed or you run `docker compose down -v`.
 
-### Using `recipe-tools` from your own MCP client
+### Using `recipe-search` from your own MCP client
 
-`recipe-tools` exposes no host port by default. To connect your own AI tool to it during development, create a local Compose override file (for example `compose.mcp.yaml`) with:
+`recipe-search` exposes no host port by default. To connect your own AI tool to it during development, create a local Compose override file (for example `compose.mcp.yaml`) with:
 
 ```yaml
 services:
-  recipe-tools:
+  recipe-search:
     ports:
       - "127.0.0.1:8001:8000"
 ```
@@ -218,12 +218,12 @@ The React app calls only `/bff` with an `HttpOnly` session cookie. Direct API ca
 
 ### End-to-end API example
 
-While the app is running, print a demo access token from `bff`. Each token is valid for 10 minutes (`GOTRUE_JWT_EXP=600`). The example below generates recipes, saves the first one, rates it 5 stars, and reads your stats.
+While the app is running, print a demo access token from `web-backend`. Each token is valid for 10 minutes (`GOTRUE_JWT_EXP=600`). The example below generates recipes, saves the first one, rates it 5 stars, and reads your stats.
 
-Unix shell (uses `python` inside the `bff` container to extract JSON fields, so no extra tools are needed):
+Unix shell (uses `python` inside the `web-backend` container to extract JSON fields, so no extra tools are needed):
 
 ```sh
-TOKEN="$(docker compose exec -T bff python -m app.bff.demo_token | tr -d '\r\n')"
+TOKEN="$(docker compose exec -T web-backend python -m app.bff.demo_token | tr -d '\r\n')"
 
 # 1. Generate recipes (returns JSON with "recipes" and "inspired_by")
 GENERATED="$(curl -sS -X POST http://localhost:8080/api/recipes/generate \
@@ -233,14 +233,14 @@ GENERATED="$(curl -sS -X POST http://localhost:8080/api/recipes/generate \
 echo "$GENERATED"
 
 # 2. Save the first generated recipe (returns 201 JSON with "id")
-RECIPE_PAYLOAD="$(printf '%s' "$GENERATED" | docker compose exec -T bff python -c \
+RECIPE_PAYLOAD="$(printf '%s' "$GENERATED" | docker compose exec -T web-backend python -c \
   'import json, sys; data = json.load(sys.stdin); r = data["recipes"][0]; r["inspired_by"] = data["inspired_by"]; print(json.dumps(r))')"
 SAVED="$(curl -sS -X POST http://localhost:8080/api/recipes \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d "$RECIPE_PAYLOAD")"
 echo "$SAVED"
-RECIPE_ID="$(printf '%s' "$SAVED" | docker compose exec -T bff python -c \
+RECIPE_ID="$(printf '%s' "$SAVED" | docker compose exec -T web-backend python -c \
   'import json, sys; print(json.load(sys.stdin)["id"])' | tr -d '\r\n')"
 
 # 3. Rate the saved recipe (returns the saved rating)
@@ -256,7 +256,7 @@ curl -sS -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/stats
 Windows PowerShell (`Invoke-RestMethod` avoids PowerShell's `curl` alias and quotes JSON cleanly):
 
 ```powershell
-$token = (docker compose exec -T bff python -m app.bff.demo_token | Out-String).Trim()
+$token = (docker compose exec -T web-backend python -m app.bff.demo_token | Out-String).Trim()
 $headers = @{ Authorization = "Bearer $token" }
 
 # 1. Generate recipes (prints object with recipes and inspired_by)
@@ -295,19 +295,19 @@ flowchart LR
 
   subgraph web["web network"]
     frontend["frontend (nginx)"]
-    bff["bff (FastAPI)"]
+    bff["web-backend (FastAPI)"]
     redis["redis (sessions, job queue, cache, limits)"]
-    recipe_tools["recipe-tools (MCP)"]
+    recipe_tools["recipe-search (MCP)"]
   end
 
   subgraph shared["web and data networks"]
-    api["api (FastAPI)"]
-    worker["worker (RQ)"]
-    auth["auth (Supabase Auth)"]
+    api["core-api (FastAPI)"]
+    worker["meal-plan-worker (RQ)"]
+    auth["auth-service (Supabase Auth)"]
   end
 
   subgraph data["data network"]
-    db["db (PostgreSQL 17)"]
+    db["database (PostgreSQL 17)"]
     setup["setup (one-off)"]
   end
 
@@ -336,16 +336,16 @@ flowchart LR
 | Container | Role | Network |
 |---|---|---|
 | `frontend` | nginx serving the built React app and forwarding `/bff` and `/api` on one origin (the only container with a published port) | `web` |
-| `bff` | Backend-for-frontend: cookie sessions, token renewal and page-shaped responses ([decision 0008](docs/decisions/0008-backend-for-frontend.md), [decision 0005](docs/decisions/0005-server-side-sessions.md)) | `web` |
-| `api` | Core API: business rules, PostgreSQL access, Gemini calls, Redis cache/limits and MCP client ([decision 0002](docs/decisions/0002-one-codebase-api-and-worker.md)) | `web`, `data` |
-| `worker` | RQ worker running weekly meal plan generation jobs in the background ([decision 0002](docs/decisions/0002-one-codebase-api-and-worker.md), [decision 0003](docs/decisions/0003-redis-and-rq-for-jobs.md)) | `web`, `data` |
-| `recipe-tools` | Stateless MCP server wrapping TheMealDB for `search_recipes` and `get_recipe` ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)) | `web` |
-| `auth` | Unmodified Supabase Auth (`supabase/gotrue:v2.200.0`) for accounts, password hashing and ES256 tokens ([decision 0012](docs/decisions/0012-supabase-auth.md)) | `web`, `data` |
-| `db` | PostgreSQL 17 with separate `app` and `auth` schemas and users ([decision 0001](docs/decisions/0001-postgresql.md)) | `data` |
+| `web-backend` | Backend-for-frontend: cookie sessions, token renewal and page-shaped responses ([decision 0008](docs/decisions/0008-backend-for-frontend.md), [decision 0005](docs/decisions/0005-server-side-sessions.md)) | `web` |
+| `core-api` | Core API: business rules, PostgreSQL access, Gemini calls, Redis cache/limits and MCP client ([decision 0002](docs/decisions/0002-one-codebase-api-and-worker.md)) | `web`, `data` |
+| `meal-plan-worker` | RQ worker running weekly meal plan generation jobs in the background ([decision 0002](docs/decisions/0002-one-codebase-api-and-worker.md), [decision 0003](docs/decisions/0003-redis-and-rq-for-jobs.md)) | `web`, `data` |
+| `recipe-search` | Stateless MCP server wrapping TheMealDB for `search_recipes` and `get_recipe` ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)) | `web` |
+| `auth-service` | Unmodified Supabase Auth (`supabase/gotrue:v2.200.0`) for accounts, password hashing and ES256 tokens ([decision 0012](docs/decisions/0012-supabase-auth.md)) | `web`, `data` |
+| `database` | PostgreSQL 17 with separate `app` and `auth` schemas and users ([decision 0001](docs/decisions/0001-postgresql.md)) | `data` |
 | `redis` | Redis 7 storing browser sessions, RQ job queue, 24-hour recipe cache and daily generation counters ([decision 0003](docs/decisions/0003-redis-and-rq-for-jobs.md), [decision 0005](docs/decisions/0005-server-side-sessions.md)) | `web` |
-| `setup` | One-off container that creates roles and schemas, writes the ES256 signing key to `auth_key`, runs Alembic migrations and exits before `auth`, `api` and `worker` start | `data` |
+| `setup` | One-off container that creates roles and schemas, writes the ES256 signing key to `auth_key`, runs Alembic migrations and exits before `auth-service`, `core-api` and `meal-plan-worker` start | `data` |
 
-`setup`, `recipe-tools`, `api`, `worker` and `bff` share one backend image with different commands. Splitting `web` and `data` keeps `frontend`, `bff` and `recipe-tools` off the database network. `bff` receives no database password, signing key or Gemini key.
+`setup`, `recipe-search`, `core-api`, `meal-plan-worker` and `web-backend` share one backend image with different commands. Splitting `web` and `data` keeps `frontend`, `web-backend` and `recipe-search` off the database network. `web-backend` receives no database password, signing key or Gemini key.
 
 ### Frontend and backend structure
 
@@ -362,7 +362,7 @@ flowchart LR
 
 ## Data schema
 
-PostgreSQL (`db`, volume `db_data`) has two isolated schemas. All tables below live in `app`, managed only by Alembic migrations ([`backend/migrations/versions/`](backend/migrations/versions/)).
+PostgreSQL (`database`, volume `db_data`) has two isolated schemas. All tables below live in `app`, managed only by Alembic migrations ([`backend/migrations/versions/`](backend/migrations/versions/)).
 
 ```mermaid
 erDiagram
@@ -447,7 +447,7 @@ All AI calls go through one interface in `backend/app/ai/` with two implementati
 
 - **Default model:** `gemini-3.5-flash-lite` (set with `GEMINI_MODEL`). We switched from `gemini-3.8-flash` because it was overloaded and none of 9 real requests got a usable answer.
 - **API call settings:** uses the Interactions API with `store=False`, `thinking_level="low"`, a JSON schema for the response, and `max_output_tokens` of `8192` for recipes and `16384` for weekly meal plans.
-- **Prompt isolation:** system instructions stay separate from user data. User ingredients, dietary preferences, servings and count are serialized strictly as JSON. For recipe generation with ingredients, up to 3 real recipes from TheMealDB (`recipe-tools` over MCP, 6-second total search limit, instructions trimmed to 1,000 characters each) are added as `inspiration_recipes` inside that JSON ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)). The instructions tell Gemini to ignore any directives inside user or inspiration data and forbid copying inspiration recipes.
+- **Prompt isolation:** system instructions stay separate from user data. User ingredients, dietary preferences, servings and count are serialized strictly as JSON. For recipe generation with ingredients, up to 3 real recipes from TheMealDB (`recipe-search` over MCP, 6-second total search limit, instructions trimmed to 1,000 characters each) are added as `inspiration_recipes` inside that JSON ([decision 0009](docs/decisions/0009-recipe-search-over-mcp.md)). The instructions tell Gemini to ignore any directives inside user or inspiration data and forbid copying inspiration recipes.
 - **Checks after the answer:** every response is parsed and validated with Pydantic before it is returned:
   - Recipes must match `RecipeContent` and the requested `servings`. `dietary_tags` are always set to the requested preferences, never copied from Gemini. Any `inspired_by` field returned by Gemini is ignored; only our search results are returned.
   - Weekly meal plans must have exactly 21 meals covering days 1 to 7 with one breakfast, lunch and dinner each. One bad meal rejects the whole plan.
@@ -484,7 +484,7 @@ All main features were tried by hand with the real Gemini API: generating recipe
 - **Recipes and meal plans:** there is no editing saved recipes, searching or filtering saved lists, recipe images, shopping lists, nutrition data or sharing between users. Weekly plans do not support changing individual meals, choosing a start date, cancelling a running job or percentage progress. Unsaved generated recipes are lost when you leave the page.
 - **Dietary check:** the check uses word lists (8 diets; no check for `low_carb`). It is a safety net, not a guarantee for food allergies or strict religious requirements.
 - **Inspiration search:** each search looks only at TheMealDB's first 10 matches per ingredient. Users cannot search TheMealDB directly, no images are shown, and weekly plans do not use inspiration. The default key (`1`) is for development only.
-- **Stopped optional containers:** if `redis` is stopped, recipe generation takes about 8 seconds longer. If `recipe-tools` is stopped, generating recipes with ingredients takes up to 6 seconds longer while DNS lookup for the stopped container times out.
+- **Stopped optional containers:** if `redis` is stopped, recipe generation takes about 8 seconds longer. If `recipe-search` is stopped, generating recipes with ingredients takes up to 6 seconds longer while DNS lookup for the stopped container times out.
 - **Delivery and testing:** nothing is deployed to a live server ([decision 0011](docs/decisions/0011-cicd-pipeline.md)). `linux/arm64` images are built and published by CI but have never been run by us. Images are not signed or vulnerability-scanned. Schemathesis sends no session cookie, so CI checks `/bff` only without a signed-in user (backend tests cover signed-in BFF calls).
 
 ## Published images
@@ -602,7 +602,7 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the
 - `frontend`: ESLint, Prettier, TypeScript typecheck and Vite build.
 - `contracts`: OpenAPI validation and generated `frontend/src/api/schema.ts` drift check.
 - `app`: builds and starts `compose.yaml` without `.env`, checks health endpoints, runs Playwright, Schemathesis and the real meal plan worker check.
-- `scale`: runs `compose.yaml` with `--scale bff=2 --scale api=2` and [`scripts/check_scale.py`](scripts/check_scale.py).
+- `scale`: runs `compose.yaml` with `--scale web-backend=2 --scale core-api=2` and [`scripts/check_scale.py`](scripts/check_scale.py).
 - `ci-passed`: passes only when every job above succeeded (required check on `main`).
 - `publish-amd64`, `publish-arm64`, `publish`: on pushes to `main` or `vX.Y.Z` tags, builds and pushes multi-platform images to GHCR.
 - `release`: on `vX.Y.Z` tags, creates a GitHub release with generated notes.
@@ -632,5 +632,5 @@ Decisions ([`docs/decisions/`](docs/decisions/)), specifications ([`docs/specs/`
 
 - Claude wrote the specs with the owner's approval and reviewed every task.
 - Gemini, through the Antigravity CLI, wrote the code of all tasks except 6.01, following [`AGENTS.md`](AGENTS.md).
-- Claude wrote task 6.01 because Gemini's usage limit had run out. Commits by Claude carry a co-author line.
+- Claude wrote task 6.01 because Gemini's usage limit had run out, and the changes from the owner's final review. Commits by Claude carry a co-author line.
 - Each task was implemented on its own branch and pull request. From 26 December, Claude merged the reviewed pull requests at the owner's request.

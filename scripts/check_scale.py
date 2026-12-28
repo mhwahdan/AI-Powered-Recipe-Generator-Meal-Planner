@@ -80,8 +80,8 @@ def main() -> None:
     base_url = parser.parse_args().base_url.rstrip("/")
 
     # 1. Find running bff and api containers.
-    bff_out = run(["docker", "compose", "ps", "--status", "running", "-q", "bff"])
-    api_out = run(["docker", "compose", "ps", "--status", "running", "-q", "api"])
+    bff_out = run(["docker", "compose", "ps", "--status", "running", "-q", "web-backend"])
+    api_out = run(["docker", "compose", "ps", "--status", "running", "-q", "core-api"])
     bff_ids = [line.strip() for line in bff_out.splitlines() if line.strip()]
     api_ids = [line.strip() for line in api_out.splitlines() if line.strip()]
     if len(bff_ids) < MIN_REPLICAS or len(api_ids) < MIN_REPLICAS:

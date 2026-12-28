@@ -7,8 +7,8 @@ from urllib.parse import urlsplit
 from app.shared.urls import redact_url as redact_url
 
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
-DEFAULT_API_URL = "http://api:8000"
-DEFAULT_AUTH_URL = "http://auth:9999"
+DEFAULT_API_URL = "http://core-api:8000"
+DEFAULT_AUTH_URL = "http://auth-service:9999"
 DEFAULT_API_TIMEOUT_SECONDS = 100.0
 DEFAULT_AUTH_TIMEOUT_SECONDS = 10.0
 DEFAULT_REDIS_CONNECT_TIMEOUT_SECONDS = 2.0

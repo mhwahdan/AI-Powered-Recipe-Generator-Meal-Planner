@@ -1,13 +1,13 @@
 services:
   setup:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend:${IMAGE_TAG:-latest}
-  recipe-tools:
+  recipe-search:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend:${IMAGE_TAG:-latest}
-  api:
+  core-api:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend:${IMAGE_TAG:-latest}
-  worker:
+  meal-plan-worker:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend:${IMAGE_TAG:-latest}
-  bff:
+  web-backend:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/backend:${IMAGE_TAG:-latest}
   frontend:
     image: ghcr.io/mhwahdan/ai-powered-recipe-generator-meal-planner/frontend:${IMAGE_TAG:-latest}

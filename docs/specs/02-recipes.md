@@ -89,7 +89,7 @@ Index on `user_id`, `created_at` descending, `id`.
 
 | Variable | Default | Used by | Purpose |
 |---|---|---|---|
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | `api` | The Gemini model |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | `core-api` | The Gemini model |
 
 ## Left out
 

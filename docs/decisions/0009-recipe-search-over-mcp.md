@@ -4,7 +4,7 @@
 
 **Context.** Gemini writes recipes from what it already knows. Showing it a few real recipes could give more grounded ideas, and lets us link to where an idea came from.
 
-**Decision.** After the core app works, add a small MCP server named `recipe-tools`, in its own container, with two tools:
+**Decision.** After the core app works, add a small MCP server named `recipe-search`, in its own container, with two tools:
 
 - `search_recipes` finds recipes by a main ingredient.
 - `get_recipe` returns one recipe in full.

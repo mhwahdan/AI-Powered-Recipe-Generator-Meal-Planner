@@ -12,13 +12,13 @@
 ## How it works
 
 1. The user generates recipes with at least one ingredient.
-2. The core API asks the `recipe-tools` container, over MCP, for real recipes that match.
+2. The core API asks the `recipe-search` container, over MCP, for real recipes that match.
 3. Up to 3 matches go into the Gemini prompt as inspiration.
 4. The answer lists those recipes with links. If the search fails, generation carries on without it.
 
 ## Requirements: the MCP server
 
-- **MCP-01** `recipe-tools` is a small MCP server in `app/recipe_tools`, using the official `mcp` package over Streamable HTTP. It runs from the backend image in its own container, on the network `web`, with no published port, database password or Gemini key.
+- **MCP-01** `recipe-search` is a small MCP server in `app/recipe_tools`, using the official `mcp` package over Streamable HTTP. It runs from the backend image in its own container, on the network `web`, with no published port, database password or Gemini key.
 - **MCP-02** The tool `search_recipes(ingredient)` returns up to 10 recipes that use a main ingredient, each with an ID and a title.
 - **MCP-03** The tool `get_recipe(recipe_id)` returns one recipe in full: ID, title, ingredients with measures, instructions, and its page on TheMealDB. Blank ingredient slots are skipped, and a missing measure stays null.
 - **MCP-04** Its data comes only from TheMealDB's official API, with a limit of 3 seconds for each call. "Nothing found" is an empty result, and a failure is a clear tool error. Answers are checked before they are used.

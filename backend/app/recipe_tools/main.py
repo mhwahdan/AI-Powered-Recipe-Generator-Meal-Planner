@@ -1,4 +1,4 @@
-"""MCP server `recipe-tools`: searches real recipes on TheMealDB (step 6, decision 0009)."""
+"""MCP server `recipe-search`: searches real recipes on TheMealDB (step 6, decision 0009)."""
 
 import logging
 from typing import Annotated
@@ -19,7 +19,7 @@ from app.shared.recipe_search import RecipeId, RecipeResult, SearchResult
 
 # Names under which the server may be called. Any other Host header is refused, so that a website
 # can't reach it through the browser of somebody who runs it locally.
-ALLOWED_HOSTS = ["recipe-tools:8000", "localhost:*", "127.0.0.1:*"]
+ALLOWED_HOSTS = ["recipe-search:8000", "localhost:*", "127.0.0.1:*"]
 
 
 def _clean_ingredient(value: str) -> str:
@@ -45,7 +45,7 @@ def create_app(settings: RecipeToolsSettings | None = None) -> Starlette:
         logging.getLogger(name).setLevel(logging.WARNING)
     mealdb = MealDbClient(settings or get_recipe_tools_settings())
     # log_level=None: the package must not change the log settings of the whole process.
-    server = MCPServer("recipe-tools", log_level=None)
+    server = MCPServer("recipe-search", log_level=None)
 
     @server.tool(description="Find up to 10 real recipes that use a main ingredient.")
     async def search_recipes(ingredient: IngredientName) -> SearchResult:

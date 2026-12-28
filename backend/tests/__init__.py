@@ -42,7 +42,7 @@ def clear_bff_env() -> None:
 
 
 def clear_recipe_tools_env() -> None:
-    """Remove recipe-tools environment variables so tests ignore host shell settings."""
+    """Remove recipe-search environment variables so tests ignore host shell settings."""
     for name in RECIPE_TOOLS_ENV_VARS:
         os.environ.pop(name, None)
 

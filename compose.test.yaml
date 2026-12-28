@@ -1,7 +1,7 @@
 name: meal-planner-test
 
 services:
-  db:
+  database:
     image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: postgres
@@ -33,7 +33,7 @@ services:
 
   # Separate throwaway PostgreSQL instance for auth so cluster-wide role changes in
   # test_setup.py (dropping/recreating app and auth_service) cannot break the running auth service.
-  auth_db:
+  auth-database:
     image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: postgres
@@ -57,10 +57,10 @@ services:
     user: "0:0"
     restart: "no"
     depends_on:
-      auth_db:
+      auth-database:
         condition: service_healthy
     environment:
-      DB_HOST: auth_db
+      DB_HOST: auth-database
       DB_PORT: "5432"
       POSTGRES_USER: postgres
       # Local test-only passwords.
@@ -72,21 +72,21 @@ services:
     volumes:
       - auth_key:/auth-key
 
-  auth:
+  auth-service:
     image: supabase/gotrue:v2.200.0
     command: ["auth", "-c", "/auth-key/signing.env"]
     depends_on:
-      auth_db:
+      auth-database:
         condition: service_healthy
       setup:
         condition: service_completed_successfully
     environment:
       GOTRUE_DB_DRIVER: postgres
       # Local test-only password for the auth_service database role.
-      DATABASE_URL: postgres://auth_service:local-test-auth-db-password@auth_db:5432/meal_planner_auth_test
+      DATABASE_URL: postgres://auth_service:local-test-auth-db-password@auth-database:5432/meal_planner_auth_test
       GOTRUE_API_HOST: 0.0.0.0
       PORT: "9999"
-      API_EXTERNAL_URL: http://auth:9999
+      API_EXTERNAL_URL: http://auth-service:9999
       GOTRUE_SITE_URL: http://localhost:8080
       GOTRUE_JWT_ISSUER: meal-planner-auth
       GOTRUE_JWT_AUD: authenticated

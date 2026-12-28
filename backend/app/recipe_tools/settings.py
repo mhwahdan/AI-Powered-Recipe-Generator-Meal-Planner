@@ -23,7 +23,7 @@ class RecipeToolsSettings:
 
 
 def get_recipe_tools_settings(environ: Mapping[str, str] | None = None) -> RecipeToolsSettings:
-    """Load the settings of the recipe-tools server from environment variables."""
+    """Load the settings of the recipe-search server from environment variables."""
     env = os.environ if environ is None else environ
     key = env.get("MEALDB_API_KEY", "").strip()
     return RecipeToolsSettings(mealdb_api_key=key or DEFAULT_MEALDB_API_KEY)
