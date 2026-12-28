@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 
-import { RATING_STARS, formatStarOptionLabel } from "../recipes/format";
+import { RATING_STARS, formatStarOptionLabel, formatStarRatingText } from "../recipes/format";
 import styles from "./RecipeRatingForm.module.css";
 
 export interface StarRatingInputProps {
@@ -54,20 +54,20 @@ export function StarRatingInput({
                 className={styles.radioInput}
                 onChange={() => onChange(star)}
               />
-              <label
-                htmlFor={inputId}
-                className={
-                  isSelected ? `${styles.starOption} ${styles.starSelected}` : styles.starOption
-                }
-              >
+              <label htmlFor={inputId} className={styles.starOption}>
                 <span className={styles.starGlyph} aria-hidden="true">
                   {isFilled ? "★" : "☆"}
                 </span>
-                <span>{formatStarOptionLabel(star)}</span>
+                <span className={styles.srOnly}>{formatStarOptionLabel(star)}</span>
               </label>
             </div>
           );
         })}
+        {selectedStars !== null ? (
+          <span className={styles.starSummary} aria-hidden="true">
+            {formatStarRatingText(selectedStars)}
+          </span>
+        ) : null}
       </div>
       {error ? (
         <p id={errorId} className={styles.error}>

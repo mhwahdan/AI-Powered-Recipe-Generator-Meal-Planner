@@ -56,9 +56,9 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   margin: 0;
   padding: 0;
+  border-bottom: 1px solid var(--color-border);
   list-style: none;
 }
 
@@ -70,30 +70,26 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-4);
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--color-border);
   text-decoration: none;
   color: var(--color-text);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.itemLink:hover {
-  border-color: var(--color-primary);
-  background-color: var(--color-primary-subtle);
-}
-
 .itemLink:hover .itemTitle {
+  color: var(--color-primary);
   text-decoration: underline;
 }
 
 .itemTitle {
   margin: 0;
-  font-size: var(--text-lg);
+  font-family: var(--font-display);
+  font-size: 1.3125rem;
+  font-weight: 400;
   line-height: var(--line-height-tight);
-  color: var(--color-primary);
+  color: var(--color-text);
   overflow-wrap: anywhere;
 }
 
@@ -115,11 +111,11 @@
 }
 
 .tag {
-  padding: var(--space-1) var(--space-2);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
+  padding: 0.125rem var(--space-2);
+  background-color: var(--color-primary-subtle);
   border-radius: var(--radius-sm);
-  color: var(--color-text);
+  color: var(--color-primary);
   font-size: var(--text-sm);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }

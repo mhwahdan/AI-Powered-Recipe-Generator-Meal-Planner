@@ -185,8 +185,8 @@ export function GeneratePage() {
     <div className={styles.page}>
       <Card title="Generate recipes">
         <p className={styles.intro}>
-          Add the ingredients you have, pick dietary preferences or describe what you feel like
-          eating to get recipe ideas.
+          Tell us what&apos;s in your kitchen, what you can&apos;t eat, or what you&apos;re in the
+          mood for. Any one of them is enough.
         </p>
 
         <RecipeCriteriaForm

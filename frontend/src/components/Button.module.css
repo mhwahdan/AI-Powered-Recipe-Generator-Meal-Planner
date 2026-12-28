@@ -42,7 +42,7 @@
 
 .secondary {
   background-color: var(--color-surface);
-  border-color: var(--color-primary);
+  border-color: var(--color-border-input);
   color: var(--color-primary);
 }
 
@@ -61,8 +61,43 @@
   border-color: var(--color-error-text);
 }
 
-.danger:focus-visible {
+.danger:focus-visible,
+.quietDanger:focus-visible {
   outline-color: var(--color-error);
+}
+
+.quiet,
+.quietDanger {
+  padding-inline: 0;
+  background-color: transparent;
+  color: var(--color-primary);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quiet:hover:not(:disabled):not([aria-disabled="true"]) {
+  color: var(--color-primary-hover);
+  text-decoration-thickness: 2px;
+}
+
+.quietDanger {
+  color: var(--color-error);
+}
+
+.quietDanger:hover:not(:disabled):not([aria-disabled="true"]) {
+  color: var(--color-error-text);
+  text-decoration-thickness: 2px;
+}
+
+.onBrand {
+  background-color: transparent;
+  border-color: var(--color-on-brand-muted);
+  color: var(--color-on-brand);
+}
+
+.onBrand:hover:not(:disabled):not([aria-disabled="true"]) {
+  background-color: rgb(255 255 255 / 12%);
 }
 
 .button:disabled,
@@ -71,6 +106,12 @@
   border-color: var(--color-disabled-border);
   color: var(--color-disabled-text);
   cursor: not-allowed;
+}
+
+.quiet:disabled,
+.quietDanger:disabled {
+  background-color: transparent;
+  border-color: transparent;
 }
 
 .spinner {

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { BrandMark } from "./BrandMark";
 import styles from "./AuthCard.module.css";
 
 export interface AuthCardProps {
@@ -19,9 +20,21 @@ export function AuthCard({
 }: AuthCardProps) {
   return (
     <main className={styles.page}>
+      <div className={styles.intro}>
+        {brand ? (
+          <p className={styles.brand}>
+            <BrandMark />
+            {brand}
+          </p>
+        ) : null}
+        <p className={styles.pitch}>Cook with what you already have.</p>
+        <p className={styles.pitchDetail}>
+          List what&apos;s in your kitchen and get recipes for tonight, or a plan for the whole
+          week.
+        </p>
+      </div>
       <div className={styles.card}>
         <header className={styles.header}>
-          {brand ? <p className={styles.brand}>{brand}</p> : null}
           <h1 className={styles.title} tabIndex={-1}>
             {title}
           </h1>

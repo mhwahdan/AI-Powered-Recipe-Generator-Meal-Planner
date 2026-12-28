@@ -229,7 +229,7 @@ export function RecipeDetailPage() {
         <div className={styles.actions}>
           <Button
             type="button"
-            variant="danger"
+            variant="quietDanger"
             fullWidth={false}
             buttonRef={dialog.triggerButtonRef}
             disabled={isDeleting}

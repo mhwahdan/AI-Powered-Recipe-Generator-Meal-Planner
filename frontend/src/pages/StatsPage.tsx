@@ -95,31 +95,33 @@ export function StatsPage() {
           </div>
         ) : (
           <>
-            <section className={styles.section} aria-labelledby="stats-ingredients-heading">
-              <h2 id="stats-ingredients-heading" className={styles.sectionHeading}>
-                Top ingredients
-              </h2>
-              <StatsBarList
-                items={stats.top_ingredients.map((item) => ({
-                  label: item.name,
-                  count: item.count,
-                }))}
-                emptyMessage="No ingredients recorded yet."
-              />
-            </section>
+            <div className={styles.charts}>
+              <section className={styles.section} aria-labelledby="stats-ingredients-heading">
+                <h2 id="stats-ingredients-heading" className={styles.sectionHeading}>
+                  Top ingredients
+                </h2>
+                <StatsBarList
+                  items={stats.top_ingredients.map((item) => ({
+                    label: item.name,
+                    count: item.count,
+                  }))}
+                  emptyMessage="No ingredients recorded yet."
+                />
+              </section>
 
-            <section className={styles.section} aria-labelledby="stats-diets-heading">
-              <h2 id="stats-diets-heading" className={styles.sectionHeading}>
-                Recipes by diet
-              </h2>
-              <StatsBarList
-                items={stats.by_diet.map((item) => ({
-                  label: formatDietName(item.name),
-                  count: item.count,
-                }))}
-                emptyMessage="No dietary tags used yet."
-              />
-            </section>
+              <section className={styles.section} aria-labelledby="stats-diets-heading">
+                <h2 id="stats-diets-heading" className={styles.sectionHeading}>
+                  Recipes by diet
+                </h2>
+                <StatsBarList
+                  items={stats.by_diet.map((item) => ({
+                    label: formatDietName(item.name),
+                    count: item.count,
+                  }))}
+                  emptyMessage="No dietary tags used yet."
+                />
+              </section>
+            </div>
 
             <section className={styles.section} aria-labelledby="stats-highest-rated-heading">
               <h2 id="stats-highest-rated-heading" className={styles.sectionHeading}>
