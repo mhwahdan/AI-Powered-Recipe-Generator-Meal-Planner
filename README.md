@@ -354,7 +354,7 @@ flowchart LR
 
 ### Screenshots
 
-![Saved recipe detail page showing ingredients, numbered instructions, Inspired by links, and star rating form](docs/images/recipe.png)
+![Saved recipe page showing ingredients, numbered instructions, and the star rating form with a comment](docs/images/recipe.png)
 
 ![Weekly meal plan page showing seven days of breakfast, lunch, and dinner with Get full recipe actions](docs/images/meal-plan.png)
 
