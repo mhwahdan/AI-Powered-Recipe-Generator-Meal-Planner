@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
-import { refreshQueryPrefix } from "../api/cache";
+import { refreshQueryPrefix, setDraft } from "../api/cache";
 import { getErrorMessage, isAbortError } from "../api/errors";
 import {
   type Inspiration,
@@ -13,6 +13,7 @@ import {
   saveRecipe,
 } from "../api/recipes";
 import { statsQueryKey } from "../api/stats";
+import { useDraftState } from "../hooks/useDraftState";
 import { Button } from "./Button";
 import { FormMessage } from "./FormMessage";
 import { RecipeDetails } from "./RecipeDetails";
@@ -20,12 +21,18 @@ import styles from "./GeneratedRecipeCard.module.css";
 
 export interface GeneratedRecipeCardProps {
   recipe: RecipeContent;
+  /** Unique name under which the saved recipe's ID is kept while the user visits other pages. */
+  draftName: string;
   inspiredBy?: readonly Inspiration[];
 }
 
-export function GeneratedRecipeCard({ recipe, inspiredBy = [] }: GeneratedRecipeCardProps) {
+export function GeneratedRecipeCard({
+  recipe,
+  draftName,
+  inspiredBy = [],
+}: GeneratedRecipeCardProps) {
   const queryClient = useQueryClient();
-  const [savedId, setSavedId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useDraftState<string | null>(draftName, null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveFocusCount, setSaveFocusCount] = useState(0);
   const [errorFocusCount, setErrorFocusCount] = useState(0);
@@ -65,6 +72,8 @@ export function GeneratedRecipeCard({ recipe, inspiredBy = [] }: GeneratedRecipe
       queryClient.setQueryData(recipeDetailQueryKey(saved.id), saved);
       refreshQueryPrefix(queryClient, recipesListKeyPrefix);
       refreshQueryPrefix(queryClient, statsQueryKey);
+      // Also when the user has left the page, so that they can't save the recipe twice.
+      setDraft(queryClient, draftName, saved.id);
       if (!mountedRef.current) {
         return;
       }

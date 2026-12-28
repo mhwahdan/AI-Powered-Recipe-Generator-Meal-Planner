@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { getBootstrapUser } from "../api/bootstrap";
-import { isSameSignedInUser, refreshQueryPrefix } from "../api/cache";
+import { forgetSavedDraft, isSameSignedInUser, refreshQueryPrefix } from "../api/cache";
 import { getErrorMessage, isNotFoundError, isRecipeInUseError } from "../api/errors";
 import {
   deleteRecipe,
@@ -126,6 +126,7 @@ export function RecipeDetailPage() {
     if (isSameSignedInUser(queryClient, startedUserId)) {
       void queryClient.cancelQueries({ queryKey: detailKey });
       queryClient.removeQueries({ queryKey: detailKey });
+      forgetSavedDraft(queryClient, deletedId);
       refreshQueryPrefix(queryClient, recipesListKeyPrefix);
       refreshQueryPrefix(queryClient, statsQueryKey);
     }

@@ -9,6 +9,7 @@ import { FormMessage } from "../components/FormMessage";
 import { GeneratedRecipeCard } from "../components/GeneratedRecipeCard";
 import { RecipeCriteriaForm } from "../components/RecipeCriteriaForm";
 import { RecipeInspiration } from "../components/RecipeInspiration";
+import { useDraftState } from "../hooks/useDraftState";
 import { useFormErrors } from "../hooks/useFormErrors";
 import {
   DEFAULT_RECIPE_COUNT,
@@ -43,7 +44,7 @@ function snapshotCriteria(values: RecipeCriteriaValues): RecipeCriteriaValues {
 }
 
 export function GeneratePage() {
-  const [results, setResults] = useState<GenerationResults | null>(null);
+  const [results, setResults] = useDraftState<GenerationResults | null>("generate.results", null);
   const [activeAction, setActiveAction] = useState<GenerationAction | null>(null);
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
   const [regenerateErrorFocusCount, setRegenerateErrorFocusCount] = useState(0);
@@ -54,7 +55,6 @@ export function GeneratePage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const regenerateErrorRef = useRef<HTMLDivElement>(null);
-  const batchCounterRef = useRef(0);
 
   const {
     fieldErrors,
@@ -102,9 +102,8 @@ export function GeneratePage() {
       }
       setActiveAction(null);
       setRegenerateError(null);
-      batchCounterRef.current += 1;
       setResults({
-        batchId: batchCounterRef.current,
+        batchId: Date.now(),
         recipes: data.recipes,
         inspiredBy: data.inspired_by,
         criteria: variables.criteria,
@@ -191,6 +190,7 @@ export function GeneratePage() {
         </p>
 
         <RecipeCriteriaForm
+          draftName="generate"
           submitLabel="Generate recipes"
           loadingLabel="Generating..."
           isSubmitting={isSubmittingForm}
@@ -229,6 +229,7 @@ export function GeneratePage() {
               <GeneratedRecipeCard
                 key={`${results.batchId}-${index}`}
                 recipe={recipe}
+                draftName={`generate.saved.${results.batchId}.${index}`}
                 inspiredBy={results.inspiredBy}
               />
             ))}
