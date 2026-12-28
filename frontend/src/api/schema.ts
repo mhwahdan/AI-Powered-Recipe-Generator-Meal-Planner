@@ -349,7 +349,7 @@ export interface components {
             /** @default [] */
             dietary_preferences: components["schemas"]["Diet"][];
             /**
-             * @description What the user would like, in their own words. Blank text counts as none.
+             * @description What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
              * @default null
              */
             notes: string | null;
@@ -442,7 +442,7 @@ export interface components {
             /** @default [] */
             dietary_preferences: components["schemas"]["Diet"][];
             /**
-             * @description What the user would like, in their own words. Blank text counts as none.
+             * @description What the user would like, in their own words. At most 500 characters, counted after spaces at both ends are removed. Blank text counts as none.
              * @default null
              */
             notes: string | null;
